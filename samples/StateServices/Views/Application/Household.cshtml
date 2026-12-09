@@ -1,0 +1,53 @@
+@model HouseholdPage
+@{ ViewData["Title"] = "Household members"; }
+<h1>Household members</h1>
+<p>Step 2 of 4. Add, edit or remove household members. Two rows are displayed per page.</p>
+<p data-testid="member-count">Total household members: @Model.Total</p>
+<a asp-action="Add" class="button">Add new row</a>
+<form asp-action="Household" method="get" class="filters">
+    <div><label for="search">Search members</label><input id="search" name="search" value="@Model.Search" /></div>
+    <div><label for="sort">Sort members</label><select id="sort" name="sort">
+        <option value="name" selected="@(Model.Sort == "name")">Name (A-Z)</option>
+        <option value="name-desc" selected="@(Model.Sort == "name-desc")">Name (Z-A)</option>
+        <option value="income" selected="@(Model.Sort == "income")">Monthly income</option>
+    </select></div>
+    <button type="submit">Apply filters</button><a asp-action="Household">Clear filters</a>
+</form>
+<div class="table-wrap">
+<table data-testid="household-grid">
+    <caption>Household member records</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Age</th><th scope="col">Monthly income</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    @foreach (var member in Model.Members)
+    {
+        <tr data-testid="member-row-@member.Id">
+            <td data-testid="member-name-@member.Id">@member.Name</td>
+            <td>@member.Relationship</td><td>@member.Age</td>
+            <td data-testid="member-income-@member.Id">@member.MonthlyIncome?.ToString("C", CultureInfo.GetCultureInfo("en-US"))</td>
+            <td>
+                <a asp-action="Edit" asp-route-id="@member.Id" aria-label="Edit @member.Name">Edit</a>
+                <a asp-action="Delete" asp-route-id="@member.Id" aria-label="Delete @member.Name">Delete</a>
+            </td>
+        </tr>
+    }
+    @if (Model.Members.Count == 0)
+    {
+        <tr><td colspan="5" data-testid="empty-grid">No matching household members.</td></tr>
+    }
+    </tbody>
+</table>
+</div>
+<nav aria-label="Grid pagination" class="actions">
+    @if (Model.Page > 1)
+    {
+        <a asp-action="Household" asp-route-page="@(Model.Page - 1)" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort">Previous page</a>
+    }
+    <span data-testid="page-status">Page @Model.Page of @Model.Pages (@Model.Matching matching)</span>
+    @if (Model.Page < Model.Pages)
+    {
+        <a asp-action="Household" asp-route-page="@(Model.Page + 1)" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort">Next page</a>
+    }
+</nav>
+<form asp-action="Next" method="post">
+    <div class="actions"><a asp-action="Applicant" class="secondary">Back: applicant</a><button type="submit">Next: review</button></div>
+</form>

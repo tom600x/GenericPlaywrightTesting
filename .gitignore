@@ -1,0 +1,40 @@
+# Node.js and TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+
+# Playwright and generated test output
+results/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+playwright/.auth/
+.playwright-mcp/
+coverage/
+
+# Local environment and workbook configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local.xlsx
+*.local.json
+
+# .NET build and test output
+**/bin/
+**/obj/
+[Tt]est[Rr]esults/
+
+# Visual Studio user settings
+.vs/
+*.suo
+*.user
+*.sln.docstates
+
+# .NET publish profiles and local publish settings
+PublishProfiles/
+*.pubxml
+*.pubxml.user
+*.publishsettings

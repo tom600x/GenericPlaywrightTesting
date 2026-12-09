@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - State Services Demo</title>
+    <link rel="stylesheet" href="~/site.css" />
+</head>
+<body>
+    <a class="skip" href="#main">Skip to main content</a>
+    <div class="demo-banner">TRAINING SITE - Fictional agency. Synthetic data only. No real benefits or services.</div>
+    <header>
+        <a asp-controller="Application" asp-action="Index" class="brand">State Services Demo</a>
+        <span>Community assistance application</span>
+    </header>
+    <main id="main" tabindex="-1">
+        <nav aria-label="Application progress">
+            <ol class="progress"><li>1. Applicant</li><li>2. Household</li><li>3. Review</li><li>4. Confirmation</li></ol>
+        </nav>
+        @if (TempData["Notice"] is string notice)
+        {
+            <div class="notice" role="status" data-testid="notice">@notice</div>
+        }
+        @if (TempData["Warning"] is string warning)
+        {
+            <div class="warning" role="alert" data-testid="warning">@warning</div>
+        }
+        @RenderBody()
+    </main>
+    <footer>Demonstration only. Data is isolated to your browser session and expires after 30 minutes of inactivity or a server restart.</footer>
+</body>
+</html>

@@ -1,0 +1,17 @@
+@model HouseholdMember
+@{
+    var editing = Model.Id != 0;
+    ViewData["Title"] = editing ? "Edit household member" : "Add household member";
+}
+<h1>@ViewData["Title"]</h1>
+<p>All fields are required. Changes are saved only after selecting Save member.</p>
+<form asp-action="@(editing ? "Edit" : "Add")" asp-route-id="@(editing ? Model.Id : (int?)null)" method="post" novalidate>
+    <div asp-validation-summary="All" role="alert" data-testid="validation-summary"></div>
+    <label asp-for="Name"></label><input asp-for="Name" /><span asp-validation-for="Name"></span>
+    <label asp-for="Relationship"></label><select asp-for="Relationship">
+        <option value="">Select a relationship</option><option>Spouse</option><option>Child</option><option>Parent</option><option>Other</option>
+    </select><span asp-validation-for="Relationship"></span>
+    <label asp-for="Age"></label><input asp-for="Age" type="number" min="0" max="120" required /><span asp-validation-for="Age"></span>
+    <label asp-for="MonthlyIncome"></label><input asp-for="MonthlyIncome" type="number" min="0" max="1000000" step="0.01" /><span asp-validation-for="MonthlyIncome"></span>
+    <div class="actions"><a asp-action="Household" class="secondary">Cancel</a><button type="submit">Save member</button></div>
+</form>

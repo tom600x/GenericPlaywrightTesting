@@ -1,0 +1,9 @@
+@model ApplicationDraft
+@{ ViewData["Title"] = "Application received"; }
+<h1>Application received</h1>
+<div class="notice" role="status" data-testid="confirmation">Your demonstration application has been submitted.</div>
+<p>Step 4 of 4. No real application was filed and no external message was sent.</p>
+<p>Confirmation number: <strong data-testid="confirmation-number">@Model.ConfirmationNumber</strong></p>
+<p data-testid="submitted-member-count">Submitted household members: @Model.Members.Count</p>
+<p>You may start a new demonstration from the welcome page.</p>
+<a asp-action="Index">Return to welcome</a>

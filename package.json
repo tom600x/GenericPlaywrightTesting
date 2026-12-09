@@ -1,0 +1,22 @@
+{
+  "name": "excel-playwright-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Configuration-driven Playwright walkthroughs authored in Excel.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test dist\\tests\\*.test.js",
+    "test:browser": "npm run build && node --test dist\\tests\\browser.integration.js",
+    "start": "node dist\\src\\cli.js",
+    "template": "npm run build && node dist\\src\\cli.js template examples\\template.xlsx"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.58.2",
+    "exceljs": "^4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}
