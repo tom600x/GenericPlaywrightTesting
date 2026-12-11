@@ -65,6 +65,21 @@ test('rejects formula and native date cells with exact workbook location', async
     await assert.rejects(readDocument(filename), /Steps row 4, Value: store dates as Text/);
   } finally { await rm(directory, { recursive: true }); }
 });
+
+test('rejects Excel hyperlinks and identifies how to correct them', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'workbook-hyperlink-'));
+  try {
+    const filename = path.join(directory, 'test.xlsx');
+    await writeDocument(sampleDocument(), filename);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(filename);
+    workbook.getWorksheet('Environments')!.getCell('C2').value = {
+      text: 'Example', hyperlink: 'https://example.test/',
+    };
+    await workbook.xlsx.writeFile(filename);
+    await assert.rejects(readDocument(filename), /Environments row 2, Value: hyperlinks are unsupported; remove the hyperlink/);
+  } finally { await rm(directory, { recursive: true }); }
+});
 test('preserves iframe scopes and reads original workbooks without the optional Frame header', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'workbook-frames-'));
   try {

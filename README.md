@@ -166,6 +166,8 @@ Both pipelines require the Azure DevOps source project, plan ID, suite ID, and c
 
 Attach `.xlsx` or `.json` files to each selected test case work item. For attachments with the same base filename, the pipeline uses `.xlsx` in preference to `.json`; other distinct workbooks are also run. Duplicate attachments with the same base name and extension, or a case with no workbook, block that case.
 
+If Excel automatically converts a URL to a hyperlink, right-click the affected cell and select **Remove Hyperlink**, keeping the URL as plain text. Validate the corrected workbook before replacing the test case attachment. The pipeline log identifies each selected attachment by name.
+
 The pipeline creates a **manual test run** and records one overall result per selected test point: all its workbooks must pass for the case to pass. Any nonzero runner exit, including an invalid workbook, failed test, or runner error, fails the case; a download or runner-launch error blocks it. Existing test case steps are not changed or individually marked. See the pipeline artifacts for the detailed Playwright reports. A failed or blocked case fails the pipeline. If setup fails before the run is created, no test plan result is recorded.
 
 The pipeline maps `System.AccessToken` for Azure DevOps REST access. Grant the pipeline's build service identity permission to read work items and attachments and to create and update test runs in the source project and test plan. For a different source project, also authorize cross-project access under the organization's job authorization settings. Grant the workspace service connection separately for the cloud pipeline. Neither pipeline requires a personal access token.

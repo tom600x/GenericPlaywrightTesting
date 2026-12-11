@@ -73,6 +73,9 @@ export async function readDocument(filename: string): Promise<WorkbookDocument> 
         const header = headers[column - 1];
         if (!header) throw new Error(`${sheet} row ${index}: cell has no column header.`);
         if (cell.value instanceof Date) throw new Error(`${sheet} row ${index}, ${header}: store dates as Text, not Excel dates.`);
+        if (cell.type === ExcelJS.ValueType.Hyperlink) {
+          throw new Error(`${sheet} row ${index}, ${header}: hyperlinks are unsupported; remove the hyperlink and keep the URL as plain text.`);
+        }
         if (typeof cell.value === 'object' && cell.value !== null) {
           throw new Error(`${sheet} row ${index}, ${header}: formulas, hyperlinks and rich text are unsupported; use plain text.`);
         }

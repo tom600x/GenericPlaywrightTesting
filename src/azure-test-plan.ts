@@ -166,7 +166,7 @@ export async function runTestPlan(options: Options, execute = executeWorkbook): 
             const file = path.join(input, `workbook-${index + 1}${ext}`);
             const content = await api.request<Buffer>(`wit/attachments/${attachment.id}`, 'GET', undefined, true);
             await writeFile(file, content, { flag: 'wx' });
-            console.log(`Running test case ${caseId}, workbook ${index + 1} of ${attachments.length}.`);
+            console.log(`Running test case ${caseId}, workbook ${index + 1} of ${attachments.length}: ${JSON.stringify(attachment.name)}.`);
             if (await execute(file, options, path.join(dir, 'reports')) !== 0) outcome = 'Failed';
           }
         } finally {
