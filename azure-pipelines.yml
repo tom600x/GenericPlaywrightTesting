@@ -44,14 +44,14 @@ pool:
     - Agent.Name -equals DevOpsAgentWin11
 
 steps:
-  - pwsh: |
+  - powershell: |
       if ($env:POOL_NAME -ne 'TestSelfHostedAgent') {
         throw 'This pipeline uses the fixed pool TestSelfHostedAgent. Update the YAML to change pools.'
       }
       New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
-      npm ci --allow-remote=all
+      npm.cmd ci --allow-remote=all
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      npm run build
+      npm.cmd run build
       exit $LASTEXITCODE
     displayName: Install and build
     env:
@@ -59,10 +59,10 @@ steps:
       RESULTS_DIR: $(resultsDir)
 
   # Uses PLAYWRIGHT_BROWSERS_PATH if set on the agent; otherwise the service account's default cache.
-  - pwsh: npx playwright install chromium
+  - powershell: npx.cmd playwright install chromium
     displayName: Ensure Chromium is installed
 
-  - pwsh: |
+  - powershell: |
       node dist\src\azure-test-plan.js
       exit $LASTEXITCODE
     displayName: Run test plan cases headless

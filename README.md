@@ -141,7 +141,7 @@ Runs the workbook headless with **local browsers on the agent** (no Playwright W
 
 ### Pipeline
 
-The repository includes `azure-pipelines.yml` (manual trigger only), configured for the `TestSelfHostedAgent` pool and Windows agent `DevOpsAgentWin11`. Create the pipeline from it (**Pipelines > New pipeline > Existing Azure Pipelines YAML file**) and queue it once the agent is online. The pool parameter must match the fixed pool in the YAML; edit the YAML to change pools. Supply the test plan selection described below. It installs, builds, runs attached workbooks headless, and publishes JUnit results and run reports.
+The repository includes `azure-pipelines.yml` (manual trigger only), configured for the `TestSelfHostedAgent` pool and Windows agent `DevOpsAgentWin11`. It uses Windows PowerShell, so PowerShell 7 (`pwsh`) is not required on the agent. Create the pipeline from it (**Pipelines > New pipeline > Existing Azure Pipelines YAML file**) and queue it once the agent is online. The pool parameter must match the fixed pool in the YAML; edit the YAML to change pools. Supply the test plan selection described below. It installs, builds, runs attached workbooks headless, and publishes JUnit results and run reports.
 
 The equivalent commands on the agent:
 
