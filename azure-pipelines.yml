@@ -4,10 +4,6 @@ trigger: none
 pr: none
 
 parameters:
-  - name: poolName
-    displayName: Self-hosted agent pool
-    type: string
-    default: TestSelfHostedAgent
   - name: sourceProject
     displayName: Azure DevOps project containing the test plan
     type: string
@@ -38,7 +34,7 @@ variables:
   resultsDir: $(Build.ArtifactStagingDirectory)/results
 
 pool:
-  name: ${{ parameters.poolName }}
+  name: TestSelfHostedAgent
   demands:
     - Agent.OS -equals Windows_NT
     - Agent.Name -equals DevOpsAgentWin11
