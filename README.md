@@ -43,6 +43,133 @@ npm start -- run examples\my-walkthrough.xlsx --env test --scenario MyScenario -
 
 `--output <directory>` selects the parent of a unique run folder (default `results`). Existing authoring files are never intentionally overwritten. Close Excel before importing/exporting a file it has open.
 
+## Run on Azure Playwright Workspaces
+
+Add `--workspace` to `run` to execute the browsers on cloud-hosted [Playwright Workspaces](https://learn.microsoft.com/azure/app-testing/playwright-workspaces/quickstart-run-end-to-end-tests) browsers. The runner, workbook and reports stay local; only the browser is remote.
+
+1. In the Azure portal, create a **Playwright Workspaces** resource (Owner/Contributor role required).
+2. On the workspace **Get Started** page, copy the regional browser endpoint.
+3. Sign in with Microsoft Entra ID (recommended) and set the endpoint for the current terminal:
+
+   ```powershell
+   az login            # use --tenant <TenantID> if you belong to several tenants
+   $env:PLAYWRIGHT_SERVICE_URL = "<browser endpoint>"
+   ```
+
+4. Run any workbook:
+
+   ```powershell
+   npm start -- run examples\state-services.xlsx --env local --workspace
+   ```
+
+The runner executes `.json` and `.xlsx` workbooks directly, with no AI assistance. Everything below runs with the same commands (the sample's `Home` URL is public, so no local site is needed):
+
+```powershell
+az login
+$env:PLAYWRIGHT_SERVICE_URL = "<browser endpoint>"
+npm install
+npm run build
+
+# Validate first (no browser needed)
+npm start -- validate examples\state-services.json --env local
+npm start -- validate examples\state-services.xlsx --env local
+
+# Run on the workspace from either format
+npm start -- run examples\state-services.json --env local --workspace
+npm start -- run examples\state-services.xlsx --env local --workspace
+
+# Optional: single scenario, custom output folder
+npm start -- run examples\state-services.json --env local --scenario StateServicesWorkflow --output results --workspace
+```
+
+The process exits nonzero if validation fails or any step fails. Results are written to a unique folder under `results\` (`index.html`, `results.json`, `results.xlsx`, `junit.xml`).
+
+`--workspace` uses `src\playwright.service.config.ts`, which wraps the normal configuration with `@azure/playwright` and authenticates through `DefaultAzureCredential`. Notes:
+
+- Remote browsers cannot reach your machine by default. The runner exposes `<loopback>` so `http://127.0.0.1` URLs, such as the .NET sample, work. Set `RUNNER_EXPOSE_NETWORK` (for example `*.staging.example.com,<loopback>`) to expose other private hosts. Public URLs need no extra setup.
+- In CI, sign in with a service principal or workload identity that has access to the workspace and set `PLAYWRIGHT_SERVICE_URL` as a pipeline variable. Avoid access tokens where Entra ID is available.
+- `--headed` does not show a local window with remote browsers. Run folders, screenshots and reports are still written locally; treat them as sensitive.
+- Scenarios still run sequentially, so the workspace provides a remote browser rather than extra parallelism for a single workbook.
+
+### Azure DevOps workspace pipeline
+
+`azure-pipelines-workspace.yml` runs the CLI on a Microsoft-hosted Windows agent and uses browsers from Playwright Workspaces. It is separate from the local-browser self-hosted pipeline and requires no interactive sign-in.
+
+1. Commit the pipeline and create an Azure DevOps pipeline using **Existing Azure Pipelines YAML file**, selecting `azure-pipelines-workspace.yml`.
+2. Create and authorize an Azure Resource Manager service connection, preferably using workload identity federation. Give its identity the **Playwright Workspace Contributor** role on the workspace. The `AzureCLI@2` task signs in for the run, allowing `DefaultAzureCredential` to use the Azure CLI session.
+3. Set the pipeline variable `PLAYWRIGHT_SERVICE_URL` to the browser endpoint from the workspace's **Get Started** page. Set it as a secret variable if required by your organization.
+4. Queue the pipeline and select the service connection, source project, plan, suite, case IDs and test point IDs as described below. Select the workbook environment and optionally a scenario (`ALL` selects every enabled scenario).
+
+The pipeline runs attached workbooks with `--workspace`, and publishes JUnit results and the `playwright-workspace-results` artifact, including reports. Restrict artifact access because reports can contain application data. The hosted agent must be able to download dependencies from the registries referenced by `package-lock.json`; the browser must be able to reach the application. No local browser installation is needed.
+
+## Run on an Azure DevOps self-hosted agent
+
+Runs the workbook headless with **local browsers on the agent** (no Playwright Workspaces). These steps assume the agent is already registered. To run unattended, the agent must run as a Windows **service** (not interactive mode and not `run.cmd` in a logged-on session); headless Chromium needs no desktop session. Do not pass `--headed`.
+
+### One-time agent setup (elevated PowerShell on the agent machine)
+
+1. Confirm the agent runs as a service and starts automatically:
+
+   ```powershell
+   Get-Service "vstsagent*" | Select-Object Name, Status, StartType, @{n='LogOn';e={(Get-CimInstance Win32_Service -Filter "Name='$($_.Name)'").StartName}}
+   # If StartType is not Automatic:
+   Set-Service -Name "<service name>" -StartupType Automatic
+   ```
+
+   If the agent was configured interactively, reconfigure it as a service: `.\config.cmd remove`, then `.\config.cmd --unattended --runAsService --windowsLogonAccount "<DOMAIN\account>" --windowsLogonPassword "<password>" ...` (use a dedicated service account; keep the password out of source control and shell history).
+
+2. Install Node.js LTS machine-wide so the service account sees it, then restart the agent service to pick up the new `PATH`:
+
+   ```powershell
+   winget install OpenJS.NodeJS.LTS --scope machine
+   node --version; npm --version
+   Restart-Service "<service name>"
+   ```
+
+3. Install Chromium to a machine-wide folder the service account can read, and point Playwright at it:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", "C:\playwright-browsers", "Machine")
+   $env:PLAYWRIGHT_BROWSERS_PATH = "C:\playwright-browsers"
+   npx --yes playwright@latest install chromium
+   Restart-Service "<service name>"
+   ```
+
+   The pipeline also runs `npx playwright install chromium` each time, which is a quick no-op once installed. On a Linux agent use `npx playwright install --with-deps chromium` as root.
+
+4. Ensure the service account can write to the agent work folder (the default) and the agent has outbound access to the npm registry and to the application under test.
+
+### Pipeline
+
+The repository includes `azure-pipelines.yml` (manual trigger only), configured for the `TestSelfHostedAgent` pool and Windows agent `DevOpsAgentWin11`. Create the pipeline from it (**Pipelines > New pipeline > Existing Azure Pipelines YAML file**) and queue it once the agent is online. Supply the test plan selection described below. It installs, builds, runs attached workbooks headless, and publishes JUnit results and run reports.
+
+The equivalent commands on the agent:
+
+```powershell
+npm ci --allow-remote=all
+npm run build
+npm start -- validate examples\state-services.json --env local
+npx playwright install chromium
+npm start -- run examples\state-services.json --env local --output results
+```
+
+Notes:
+
+- `npm start -- run` exits nonzero on any failed step, so the pipeline fails while the publish steps still run (`succeededOrFailed()`).
+- Credentials: keep secrets as pipeline secret variables and reference them in the workbook as `${env:NAME}`; map them in the step's `env:` block. Do not store them in the workbook.
+- Run reports and screenshots can contain application data; restrict artifact access accordingly.
+- The workbook `Home` URL must be reachable from the agent machine.
+
+### Test plan selection and results
+
+Both pipelines require the Azure DevOps source project, plan ID, suite ID, and comma-separated test point IDs. Leave test case IDs at the default `ALL` to run every direct case in the suite, or enter comma-separated case IDs to select specific cases. Select exactly one point per case, including every case when using `ALL`; points are validated against the plan and suite before a run is created. You can list the available IDs and configurations using the [test points API](https://learn.microsoft.com/rest/api/azure/devops/test/points/list). Child suites are not included.
+
+Attach `.xlsx` or `.json` files to each selected test case work item. For attachments with the same base filename, the pipeline uses `.xlsx` in preference to `.json`; other distinct workbooks are also run. Duplicate attachments with the same base name and extension, or a case with no workbook, block that case.
+
+The pipeline creates a **manual test run** and records one overall result per selected test point: all its workbooks must pass for the case to pass. Any nonzero runner exit, including an invalid workbook, failed test, or runner error, fails the case; a download or runner-launch error blocks it. Existing test case steps are not changed or individually marked. See the pipeline artifacts for the detailed Playwright reports. A failed or blocked case fails the pipeline. If setup fails before the run is created, no test plan result is recorded.
+
+The pipeline maps `System.AccessToken` for Azure DevOps REST access. Grant the pipeline's build service identity permission to read work items and attachments and to create and update test runs in the source project and test plan. For a different source project, also authorize cross-project access under the organization's job authorization settings. Grant the workspace service connection separately for the cloud pipeline. Neither pipeline requires a personal access token.
+
 ## Workbook contract (schema version 1)
 
 ### JSON versus Excel: which file do I edit?

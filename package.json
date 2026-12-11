@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Configuration-driven Playwright walkthroughs authored in Excel.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test dist\\tests\\*.test.js",
@@ -12,6 +14,8 @@
     "template": "npm run build && node dist\\src\\cli.js template examples\\template.xlsx"
   },
   "dependencies": {
+    "@azure/identity": "^4.14.1",
+    "@azure/playwright": "^1.1.6",
     "@playwright/test": "^1.58.2",
     "exceljs": "^4.4.0"
   },

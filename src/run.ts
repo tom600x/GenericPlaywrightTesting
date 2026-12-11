@@ -4,8 +4,11 @@ import path from 'node:path';
 import type { ExecutionPlan } from './model';
 
 export async function runPlan(plan: ExecutionPlan, options: {
-  output: string; headed?: boolean; trace?: boolean;
+  output: string; headed?: boolean; trace?: boolean; workspace?: boolean;
 }): Promise<{ code: number; output: string }> {
+  if (options.workspace && !process.env.PLAYWRIGHT_SERVICE_URL) {
+    throw new Error('Set PLAYWRIGHT_SERVICE_URL to your Playwright Workspaces browser endpoint to use --workspace.');
+  }
   if (!plan.scenarios.some(scenario => scenario.enabled && scenario.steps.some(step => step.enabled))) {
     throw new Error('No enabled steps selected; refusing to report an empty run as successful.');
   }
@@ -18,7 +21,8 @@ export async function runPlan(plan: ExecutionPlan, options: {
   if (options.trace) console.warn('Tracing is enabled: traces can contain unmasked credentials and page data. Restrict access and retention.');
   const code = await new Promise<number>((resolve, reject) => {
     const child = spawn(process.execPath, [
-      require.resolve('@playwright/test/cli'), 'test', '--config', path.join(__dirname, 'playwright.config.js'),
+      require.resolve('@playwright/test/cli'), 'test', '--config',
+      path.join(__dirname, options.workspace ? 'playwright.service.config.js' : 'playwright.config.js'),
     ], {
       stdio: 'inherit',
       env: {

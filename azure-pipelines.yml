@@ -1,0 +1,90 @@
+# Runs a workbook headless on a self-hosted agent using local browsers (no Playwright Workspaces).
+# Queue it manually once the self-hosted agent is online.
+trigger: none
+pr: none
+
+parameters:
+  - name: poolName
+    displayName: Self-hosted agent pool
+    type: string
+    default: TestSelfHostedAgent
+  - name: sourceProject
+    displayName: Azure DevOps project containing the test plan
+    type: string
+    default: DHS-QA
+  - name: testPlanId
+    displayName: Test plan ID
+    type: string
+  - name: testSuiteId
+    displayName: Test suite ID (direct members only)
+    type: string
+  - name: testCaseIds
+    displayName: Test case IDs (comma-separated, or ALL)
+    type: string
+    default: ALL
+  - name: testPointIds
+    displayName: One test point ID per selected case (comma-separated)
+    type: string
+  - name: environment
+    displayName: Workbook environment (--env)
+    type: string
+    default: local
+  - name: scenario
+    displayName: Scenario (ALL runs every enabled scenario)
+    type: string
+    default: ALL
+
+variables:
+  resultsDir: $(Build.ArtifactStagingDirectory)/results
+
+pool:
+  name: ${{ parameters.poolName }}
+  demands:
+    - Agent.OS -equals Windows_NT
+    - Agent.Name -equals DevOpsAgentWin11
+
+steps:
+  - pwsh: |
+      New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
+      npm ci --allow-remote=all
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      npm run build
+      exit $LASTEXITCODE
+    displayName: Install and build
+    env:
+      RESULTS_DIR: $(resultsDir)
+
+  # Uses PLAYWRIGHT_BROWSERS_PATH if set on the agent; otherwise the service account's default cache.
+  - pwsh: npx playwright install chromium
+    displayName: Ensure Chromium is installed
+
+  - pwsh: |
+      node dist\src\azure-test-plan.js
+      exit $LASTEXITCODE
+    displayName: Run test plan cases headless
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SOURCE_PROJECT: ${{ parameters.sourceProject }}
+      TEST_PLAN_ID: ${{ parameters.testPlanId }}
+      TEST_SUITE_ID: ${{ parameters.testSuiteId }}
+      TEST_CASE_IDS: ${{ parameters.testCaseIds }}
+      TEST_POINT_IDS: ${{ parameters.testPointIds }}
+      TEST_ENVIRONMENT: ${{ parameters.environment }}
+      TEST_SCENARIO: ${{ parameters.scenario }}
+      USE_WORKSPACE: 'false'
+      RESULTS_DIR: $(resultsDir)
+
+  - task: PublishTestResults@2
+    displayName: Publish JUnit results
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: '$(resultsDir)/**/junit.xml'
+      failTaskOnFailedTests: false
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish run reports
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(resultsDir)
+      artifact: playwright-results

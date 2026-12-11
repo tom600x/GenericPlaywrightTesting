@@ -10,7 +10,7 @@ const help = `Excel Playwright Runner
   npm start -- template <output.xlsx>
   npm start -- validate <input.xlsx|input.json> [--env local] [--scenario Name]
   npm start -- run <input.xlsx|input.json> [--env local] [--scenario Name]
-                   [--output results] [--headed] [--trace]
+                   [--output results] [--headed] [--trace] [--workspace]
   npm start -- from-json <input.json> <output.xlsx>
   npm start -- to-json <input.xlsx> <output.json>
 Build first: npm run build
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
     options: {
       env: { type: 'string', default: 'local' }, scenario: { type: 'string' },
       output: { type: 'string', default: 'results' }, headed: { type: 'boolean', default: false },
-      trace: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
+      trace: { type: 'boolean', default: false }, workspace: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' },
     },
   });
   const [command, input, destination] = positionals;
