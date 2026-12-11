@@ -4,6 +4,10 @@ trigger: none
 pr: none
 
 parameters:
+  - name: poolName
+    displayName: Self-hosted agent pool (fixed)
+    type: string
+    default: TestSelfHostedAgent
   - name: sourceProject
     displayName: Azure DevOps project containing the test plan
     type: string
@@ -41,6 +45,9 @@ pool:
 
 steps:
   - pwsh: |
+      if ($env:POOL_NAME -ne 'TestSelfHostedAgent') {
+        throw 'This pipeline uses the fixed pool TestSelfHostedAgent. Update the YAML to change pools.'
+      }
       New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
       npm ci --allow-remote=all
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -48,6 +55,7 @@ steps:
       exit $LASTEXITCODE
     displayName: Install and build
     env:
+      POOL_NAME: ${{ parameters.poolName }}
       RESULTS_DIR: $(resultsDir)
 
   # Uses PLAYWRIGHT_BROWSERS_PATH if set on the agent; otherwise the service account's default cache.
