@@ -5,7 +5,7 @@ parameters:
   - name: serviceConnection
     displayName: Azure Resource Manager service connection
     type: string
-    default: REPLACE_WITH_SERVICE_CONNECTION
+    default: "Tom-MS AppTesting-RG"
   - name: sourceProject
     displayName: Azure DevOps project containing the test plan
     type: string
