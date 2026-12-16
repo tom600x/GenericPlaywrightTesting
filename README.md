@@ -155,8 +155,9 @@ on a Microsoft-hosted Windows agent; only the browser is remote.
    and grant its identity **Playwright Workspace Contributor** on the workspace.
 3. Replace `REPLACE_WITH_SERVICE_CONNECTION` in
    [`azure-pipelines-workspace.yml`](azure-pipelines-workspace.yml) with that
-   service connection name. Set pipeline variable `PLAYWRIGHT_SERVICE_URL` to the
-   browser endpoint (as a secret if your policy requires it).
+   service connection name. The YAML sets `PLAYWRIGHT_SERVICE_URL` to the
+   configured East US workspace endpoint; edit that value in YAML if you use a
+   different workspace. A separate pipeline variable is not required.
 4. Ensure the hosted agent can download dependencies from the registries in
    `package-lock.json` and the remote browser can reach the application. The
    pipeline selects Node 22, installs dependencies and builds on each run; no
