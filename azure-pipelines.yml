@@ -49,20 +49,26 @@ steps:
         throw 'This pipeline uses the fixed pool TestSelfHostedAgent. Update the YAML to change pools.'
       }
       New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
-      npm.cmd ci --allow-remote=all
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      npm.cmd run build
-      exit $LASTEXITCODE
-    displayName: Install and build
+      & .\scripts\prepare-agent-install.ps1 -SourceDirectory $env:SOURCE_DIR -SourceVersion $env:SOURCE_VERSION -CacheDirectory $env:INSTALL_CACHE
+    displayName: Prepare or reuse runner installation
     env:
       POOL_NAME: ${{ parameters.poolName }}
       RESULTS_DIR: $(resultsDir)
+      SOURCE_DIR: $(Build.SourcesDirectory)
+      SOURCE_VERSION: $(Build.SourceVersion)
+      INSTALL_CACHE: $(Agent.HomeDirectory)\playwright-runner-cache
 
   # Uses PLAYWRIGHT_BROWSERS_PATH if set on the agent; otherwise the service account's default cache.
-  - powershell: npx.cmd playwright install chromium
+  - powershell: |
+      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
+      npx.cmd playwright install chromium
+      exit $LASTEXITCODE
     displayName: Ensure Chromium is installed
+    env:
+      RUNNER_INSTALL_PATH: $(runnerInstallPath)
 
   - powershell: |
+      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
       node dist\src\azure-test-plan.js
       exit $LASTEXITCODE
     displayName: Run test plan cases headless
@@ -77,6 +83,7 @@ steps:
       TEST_SCENARIO: ${{ parameters.scenario }}
       USE_WORKSPACE: 'false'
       RESULTS_DIR: $(resultsDir)
+      RUNNER_INSTALL_PATH: $(runnerInstallPath)
 
   - task: PublishTestResults@2
     displayName: Publish JUnit results

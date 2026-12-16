@@ -118,7 +118,7 @@ Runs the workbook headless with **local browsers on the agent** (no Playwright W
 
    If the agent was configured interactively, reconfigure it as a service: `.\config.cmd remove`, then `.\config.cmd --unattended --runAsService --windowsLogonAccount "<DOMAIN\account>" --windowsLogonPassword "<password>" ...` (use a dedicated service account; keep the password out of source control and shell history).
 
-2. Install Node.js LTS machine-wide so the service account sees it, then restart the agent service to pick up the new `PATH`:
+2. Install a supported Node.js version (22 or later) machine-wide, including npm, so the service account can see it. Restart the agent service to pick up the new `PATH`:
 
    ```powershell
    winget install OpenJS.NodeJS.LTS --scope machine
@@ -126,24 +126,48 @@ Runs the workbook headless with **local browsers on the agent** (no Playwright W
    Restart-Service "<service name>"
    ```
 
-3. Install Chromium to a machine-wide folder the service account can read, and point Playwright at it:
+   Check these versions in a pipeline step as well: an administrator's shell can have a different `PATH` from the agent service. The self-hosted pipeline does not install Node.js; it needs Node and npm available before its first run.
+
+3. Keep the Playwright browser cache on persistent local storage accessible to the agent service account. By default, Playwright uses the service account's browser cache. Alternatively, set `PLAYWRIGHT_BROWSERS_PATH` to an absolute, dedicated directory, grant the service account read/write access, and restart the agent service after changing the machine environment:
 
    ```powershell
    [Environment]::SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", "C:\playwright-browsers", "Machine")
-   $env:PLAYWRIGHT_BROWSERS_PATH = "C:\playwright-browsers"
-   npx --yes playwright@latest install chromium
    Restart-Service "<service name>"
    ```
 
-   The pipeline also runs `npx playwright install chromium` each time, which is a quick no-op once installed. On a Linux agent use `npx playwright install --with-deps chromium` as root.
+   The pipeline prepares the runner on first use and runs `npx playwright install chromium` from that installation on every run. Playwright downloads the browser revision required by the lockfile if missing; later runs reuse it if still present. A Playwright update may require a new browser download. Do not preinstall `playwright@latest`: its browser revision may not match the project's locked version. If prewarming manually, run `npm ci` followed by `npx playwright install chromium` from this repository using the same browser path and suitable account permissions.
 
-4. Ensure the service account can write to the agent work folder (the default) and the agent has outbound access to the npm registry and to the application under test.
+4. Ensure the service account can write to the agent work folder, agent home installation cache, npm cache, and browser cache, and that the agent has outbound access to the registries in `package-lock.json`, the Playwright browser download host, Azure DevOps and the application under test. Git must be available on the agent.
+
+### Make repeated runs faster
+
+The self-hosted agent retains files between runs unless its machine, service profile or caches are cleaned. The pipeline checks for the required Chromium revision on every run and downloads it only when missing:
+
+- **Node.js and npm:** install once on the agent as above and keep them patched. The pipeline does not automatically install or update them.
+- **Runner installation:** the first run for a selected Git commit creates a fresh installation under `$(Agent.HomeDirectory)\playwright-runner-cache`, runs `npm ci --allow-remote=all` and builds it. Later runs on the same agent reuse that installation without reinstalling dependencies or rebuilding. The cache key includes the commit, lockfile hash, Node.js and npm versions, and platform/architecture; changing any of them creates a new installation automatically. There is no overwrite switch. The pipeline still checks out the selected commit and verifies it matches `Build.SourceVersion`; it builds from a Git archive of that commit, not uncommitted workspace files.
+- **Installation safety and maintenance:** an installation is published only after a successful install and build; failed builds are not reused. Concurrent preparations use separate staging directories. Existing installations are not overwritten or automatically removed, so an administrator should monitor disk usage and remove individual obsolete cache entries when no job is using them. An incomplete or damaged entry fails with its path: remove that specific entry and rerun. The cache contains executable code and dependencies: restrict write access to the trusted agent service account and trusted pipeline administrators, and do not share it between untrusted jobs. Cache reuse does not detect tampering by someone with write access.
+- **Chromium:** retain the Playwright browser cache and allow the service account to update it. The first run and runs after Playwright upgrades may take longer.
+- **npm downloads:** retain the service account's npm cache to speed up preparation of new installations. `npm ci` recreates `node_modules` within a new installation but can reuse cached package downloads. To see the paths and versions actually used, temporarily add a diagnostic PowerShell step to the pipeline:
+
+  ```yaml
+  - powershell: |
+      node --version
+      npm.cmd --version
+      npm.cmd config get cache
+      Write-Host "PLAYWRIGHT_BROWSERS_PATH=$env:PLAYWRIGHT_BROWSERS_PATH"
+    displayName: Check agent tools and cache
+  ```
+
+  An empty browser path means Playwright uses the service account's default cache. Cache reuse depends on the same agent, service account, permissions and retained files; it is not guaranteed when jobs move between agents.
+- **.NET:** the generic runner and these pipelines are Node.js/TypeScript and do **not** require .NET. Install the .NET 10 SDK only if the agent separately builds or runs the MVC sample or TestPlanRunnerPlaywright; those are not started by these YAML pipelines.
+
+The workspace pipeline uses a fresh Microsoft-hosted agent and remote browsers, so local browser preinstallation and persistent self-hosted installations do not apply. It selects Node 22 using `NodeTool@0` and runs `npm ci` and the build each time. Azure Pipelines cross-run caching is not configured.
 
 ### Pipeline
 
-The repository includes `azure-pipelines.yml` (manual trigger only), configured for the `TestSelfHostedAgent` pool and Windows agent `DevOpsAgentWin11`. It uses Windows PowerShell, so PowerShell 7 (`pwsh`) is not required on the agent. Create the pipeline from it (**Pipelines > New pipeline > Existing Azure Pipelines YAML file**) and queue it once the agent is online. The pool parameter must match the fixed pool in the YAML; edit the YAML to change pools. Supply the test plan selection described below. It installs, builds, runs attached workbooks headless, and publishes JUnit results and run reports.
+The repository includes `azure-pipelines.yml` (manual trigger only), configured for the `TestSelfHostedAgent` pool and Windows agent `DevOpsAgentWin11`. It uses Windows PowerShell, so PowerShell 7 (`pwsh`) is not required on the agent. Create the pipeline from it (**Pipelines > New pipeline > Existing Azure Pipelines YAML file**) and queue it once the agent is online. The pool parameter must match the fixed pool in the YAML; edit the YAML to change pools. Supply the test plan selection described below. It prepares or reuses the runner installation, runs attached workbooks headless, and publishes JUnit results and run reports.
 
-The equivalent commands on the agent:
+For a manual run from a source checkout (rather than the pipeline's persistent installation):
 
 ```powershell
 npm ci --allow-remote=all
@@ -171,6 +195,35 @@ If Excel automatically converts a URL to a hyperlink, right-click the affected c
 The pipeline creates a **manual test run** and records one overall result per selected test point: all its workbooks must pass for the case to pass. Any nonzero runner exit, including an invalid workbook, failed test, or runner error, fails the case; a download or runner-launch error blocks it. Existing test case steps are not changed or individually marked. See the pipeline artifacts for the detailed Playwright reports. A failed or blocked case fails the pipeline. If setup fails before the run is created, no test plan result is recorded.
 
 The pipeline maps `System.AccessToken` for Azure DevOps REST access. Grant the pipeline's build service identity permission to read work items and attachments and to create and update test runs in the source project and test plan. For a different source project, also authorize cross-project access under the organization's job authorization settings. Grant the workspace service connection separately for the cloud pipeline. Neither pipeline requires a personal access token.
+
+### Queueing from TestPlanRunnerPlaywright
+
+The companion MVC launcher passes `sourceProject`, `testPlanId`, `testSuiteId`,
+explicit comma-separated `testCaseIds`, and one corresponding `testPointIds` entry
+per case to either YAML pipeline. It leaves `environment`, `scenario`, `poolName`
+and `serviceConnection` at their pipeline defaults; administrators must set the
+workspace YAML's service connection default and pipeline `PLAYWRIGHT_SERVICE_URL`.
+Both the source Test Plans and pipeline must be in the same Azure DevOps
+organization, because this runner reads `System.CollectionUri`.
+
+In the launcher's `AzureDevOps` settings, set `PipelineId` to the default
+Playwright pipeline ID and `AllowedPipelineIds` to any additional approved pipeline
+IDs in its configured pipeline project. Set `TestConfigurationName` to the desired
+configuration name (default `Playwrite Auto Test`). Do not use the launcher's old
+download-only sample pipeline as a target; it does not implement this five-parameter
+contract.
+
+Before queueing, the launcher checks for a nonblank Azure Test Case action step
+and directly attached workbook metadata. It creates/assigns the configured test
+configuration where needed, preserves existing configuration assignments, and
+verifies one test point per ready case. It lists invalid cases and requires explicit
+consent to exclude them; an all-invalid selection cannot queue. Only direct suite
+members are included, including when using Select all. Queue-time revalidation
+blocks newly invalid cases or changed points. The launcher checks metadata only;
+the pipeline remains responsible for validating and executing workbook contents.
+The launcher's signed-in identity needs Test Management read/write and permissions
+to create test configurations and assign suite configurations. This is separate
+from the pipeline's build-service identity and its permissions described above.
 
 ## Workbook contract (schema version 1)
 
@@ -420,6 +473,8 @@ npm run test:browser
 
 Source is in `src`: workbook validation/import/export, generic action executor, CLI and reporters. `npm test` covers the workbook contract and report generation without a browser. `npm run test:browser` checks all supported actions and failure/blocked/skipped behavior against a temporary local test fixture; install Chromium first. A reusable Playwright spec creates one test per scenario/dataset, not generated test files per walkthrough.
 
+`package.json` overrides ExcelJS's transitive `glob`, `unzipper` and `uuid` dependencies to patched versions. These cross the versions requested by ExcelJS; keep the overrides when regenerating the lockfile, and recheck workbook import/export, reports and browser execution when changing them.
+
 Version one supports Chromium, one page per scenario, optional single-level iframe scoping, and the listed actions. Nested frames, multiple tabs, file uploads/downloads, shared login flows, scheduling, and a graphical UI are not implemented. Tests run with ordinary browser web access: only execute trusted workbooks against approved targets. Excel is configuration, not a sandbox.
 
-Azure DevOps pipeline configuration is intentionally deferred. The committed lockfile, headless default, nonzero failure exit codes and JUnit/HTML/Excel artifacts provide the integration points. Linux agents generally need `npx playwright install --with-deps chromium`; pipeline details will be added when requirements are supplied.
+Azure DevOps integration is provided by the two manual YAML pipelines described above. The committed lockfile, headless default, nonzero failure exit codes and JUnit/HTML/Excel artifacts support those pipelines. Linux agents generally need `npx playwright install --with-deps chromium`.
