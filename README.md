@@ -200,8 +200,7 @@ pipeline ID and `AzureDevOps:AllowedPipelineIds` to any additional approved IDs
 in the same pipeline organization/project. Configure `PipelineOrganization`,
 `PipeLineProjectName` and `TestConfigurationName` as appropriate. The
 [launcher configuration guide](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#configure-your-organization-and-pipeline)
-has the exact keys and hosting instructions. Do not use an old download-only
-pipeline or Classic release as a Playwright target.
+has the exact keys and hosting instructions.
 
 ## 5. Understand the `.json` and `.xlsx` inputs
 

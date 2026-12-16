@@ -1,6 +1,6 @@
 # Author a walkthrough with Copilot and Playwright MCP
 
-The output is configuration, not a generated TypeScript or NUnit test.
+The output is configuration, not a generated scenario-specific source-code test.
 
 ## Workflow
 
@@ -51,7 +51,7 @@ MCP snapshot references are temporary. Convert discoveries into durable locators
 
 ## Chatbots, iframes and ordered results
 
-See README.md for additional copyable prompts.
+See the [Test Plan Runner guide](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#3-write-a-good-copilot-prompt) for additional copyable prompts.
 
 - Set the optional Elements `Frame` column to a unique iframe CSS selector, for example `iframe#embedded-content`. Leave it blank for the main page. Only single-level frames are supported.
 - Prefer exact accessible roles and names for controls inside the frame. Do not target an inner SVG when its button is accessible.

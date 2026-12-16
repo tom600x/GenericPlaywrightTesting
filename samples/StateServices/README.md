@@ -54,4 +54,4 @@ npm start -- from-json examples\state-services.json examples\state-services-revi
 npm start -- run examples\state-services-revised.xlsx
 ```
 
-Real targets require separate authorization, verified locators and appropriate secrets/data handling. Approval to mutate this local sample does not authorize similar actions on another site. Azure DevOps pipeline work remains deferred.
+Real targets require separate authorization, verified locators and appropriate secrets/data handling. Approval to mutate this local sample does not authorize similar actions on another site. The Azure DevOps pipelines do not start this sample; use an approved application reachable from the pipeline agent or workspace.
