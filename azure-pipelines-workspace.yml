@@ -75,6 +75,8 @@ steps:
       TEST_SCENARIO: ${{ parameters.scenario }}
       USE_WORKSPACE: 'true'
       RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+      GREENPORT_USERNAME: $(GREENPORT_USERNAME)
+      GREENPORT_PASSWORD: $(GREENPORT_PASSWORD)
 
   - task: PublishTestResults@2
     displayName: Publish JUnit results
