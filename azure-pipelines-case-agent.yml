@@ -1,0 +1,70 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: sourceProject
+    type: string
+    default: DHS-QA
+  - name: testCaseId
+    displayName: Test Case ID
+    type: string
+  - name: environment
+    type: string
+    default: local
+  - name: scenario
+    type: string
+    default: ALL
+
+pool:
+  name: TestSelfHostedAgent
+  demands:
+    - Agent.OS -equals Windows_NT
+    - Agent.Name -equals DevOpsAgentWin11
+
+steps:
+  - powershell: |
+      New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
+      & .\scripts\prepare-agent-install.ps1 -SourceDirectory $env:SOURCE_DIR -SourceVersion $env:SOURCE_VERSION -CacheDirectory $env:INSTALL_CACHE
+    displayName: Prepare or reuse runner installation
+    env:
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+      SOURCE_DIR: $(Build.SourcesDirectory)
+      SOURCE_VERSION: $(Build.SourceVersion)
+      INSTALL_CACHE: $(Agent.HomeDirectory)\playwright-runner-cache
+
+  - powershell: |
+      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
+      npx.cmd playwright install chromium
+      exit $LASTEXITCODE
+    displayName: Ensure Chromium is installed
+    env:
+      RUNNER_INSTALL_PATH: $(runnerInstallPath)
+
+  - powershell: |
+      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
+      node dist\src\azure-test-case.js
+      exit $LASTEXITCODE
+    displayName: Run Test Case workbooks
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SOURCE_PROJECT: ${{ parameters.sourceProject }}
+      TEST_CASE_ID: ${{ parameters.testCaseId }}
+      TEST_ENVIRONMENT: ${{ parameters.environment }}
+      TEST_SCENARIO: ${{ parameters.scenario }}
+      USE_WORKSPACE: 'false'
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+
+  - task: PublishTestResults@2
+    displayName: Publish JUnit results
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: '$(Build.ArtifactStagingDirectory)/results/**/junit.xml'
+      failTaskOnFailedTests: false
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish run reports
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)\results
+      artifact: playwright-results

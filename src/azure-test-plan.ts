@@ -9,10 +9,12 @@ type Result = { id: number; testPoint: { id: string } };
 type SuiteCase = { workItem: { id: number } };
 type List<T> = { value: T[] };
 type Attachment = { id: string; name: string };
-type Options = {
-  collection: string; project: string; token: string; plan: number; suite: number;
-  cases?: number[]; points: number[]; environment: string; scenario?: string;
-  output: string; workspace: boolean; buildId: string;
+type CaseOptions = {
+  collection: string; project: string; token: string; environment: string; scenario?: string;
+  output: string; workspace: boolean;
+};
+type Options = CaseOptions & {
+  plan: number; suite: number; cases?: number[]; points: number[]; buildId: string;
 };
 
 function ids(value: string, label: string): number[] {
@@ -109,7 +111,7 @@ class DevOps {
   }
 }
 
-async function executeWorkbook(filename: string, options: Options, caseOutput: string): Promise<number> {
+async function executeWorkbook(filename: string, options: CaseOptions, caseOutput: string): Promise<number> {
   const args = [path.join(__dirname, 'cli.js'), 'run', filename, '--env', options.environment, '--output', caseOutput];
   if (options.scenario) args.push('--scenario', options.scenario);
   if (options.workspace) args.push('--workspace');
@@ -120,6 +122,36 @@ async function executeWorkbook(filename: string, options: Options, caseOutput: s
     child.once('error', reject);
     child.once('exit', (code, signal) => signal ? reject(new Error(`Runner interrupted by ${signal}.`)) : resolve(code ?? 1));
   });
+}
+
+async function executeCase(api: DevOps, caseId: number, options: CaseOptions, execute = executeWorkbook, requireType = false): Promise<boolean> {
+  const item = await api.request<{ fields?: { 'System.WorkItemType'?: string }; relations?: Relation[] }>(
+    `wit/workitems/${caseId}?$expand=relations`);
+  if ((requireType || item.fields) && item.fields?.['System.WorkItemType'] !== 'Test Case') {
+    throw new Error(`Work item ${caseId} is not a Test Case.`);
+  }
+  const attachments = selectAttachments(item.relations ?? []);
+  const dir = path.join(options.output, `case-${caseId}`);
+  const input = await mkdtemp(path.join(os.tmpdir(), 'playwright-workbook-'));
+  let passed = true;
+  try {
+    for (const [index, attachment] of attachments.entries()) {
+      const ext = path.extname(attachment.name).toLowerCase();
+      const file = path.join(input, `workbook-${index + 1}${ext}`);
+      const content = await api.request<Buffer>(`wit/attachments/${attachment.id}`, 'GET', undefined, true);
+      await writeFile(file, content, { flag: 'wx' });
+      console.log(`Running test case ${caseId}, workbook ${index + 1} of ${attachments.length}: ${JSON.stringify(attachment.name)}.`);
+      if (await execute(file, options, path.join(dir, 'reports')) !== 0) passed = false;
+    }
+  } finally {
+    await rm(input, { recursive: true });
+  }
+  return passed;
+}
+
+export async function runTestCase(options: CaseOptions & { caseId: number }, execute = executeWorkbook): Promise<boolean> {
+  if (!Number.isSafeInteger(options.caseId) || options.caseId < 1) throw new Error('TEST_CASE_ID must be a positive integer.');
+  return executeCase(new DevOps(options.collection, options.project, options.token), options.caseId, options, execute, true);
 }
 
 export async function runTestPlan(options: Options, execute = executeWorkbook): Promise<boolean> {
@@ -156,22 +188,7 @@ export async function runTestPlan(options: Options, execute = executeWorkbook): 
       let outcome: 'Passed' | 'Failed' | 'Blocked' = 'Passed';
       let comment = `Playwright pipeline ${options.buildId}. See pipeline artifacts for the full report.`;
       try {
-        const item = await api.request<{ relations?: Relation[] }>(`wit/workitems/${caseId}?$expand=relations`);
-        const attachments = selectAttachments(item.relations ?? []);
-        const dir = path.join(options.output, `case-${caseId}`);
-        const input = await mkdtemp(path.join(os.tmpdir(), 'playwright-workbook-'));
-        try {
-          for (const [index, attachment] of attachments.entries()) {
-            const ext = path.extname(attachment.name).toLowerCase();
-            const file = path.join(input, `workbook-${index + 1}${ext}`);
-            const content = await api.request<Buffer>(`wit/attachments/${attachment.id}`, 'GET', undefined, true);
-            await writeFile(file, content, { flag: 'wx' });
-            console.log(`Running test case ${caseId}, workbook ${index + 1} of ${attachments.length}: ${JSON.stringify(attachment.name)}.`);
-            if (await execute(file, options, path.join(dir, 'reports')) !== 0) outcome = 'Failed';
-          }
-        } finally {
-          await rm(input, { recursive: true });
-        }
+        if (!await executeCase(api, caseId, options, execute)) outcome = 'Failed';
       } catch (error) {
         outcome = 'Blocked';
         const message = error instanceof Error ? error.message : String(error);

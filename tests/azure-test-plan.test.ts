@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { runTestPlan, selectAttachments } from '../src/azure-test-plan';
+import { runTestCase, runTestPlan, selectAttachments } from '../src/azure-test-plan';
 
 const uuid = '11111111-1111-1111-1111-111111111111';
 const attachment = (name: string) => ({
@@ -15,6 +15,47 @@ test('selects XLSX for matching basenames and keeps unrelated JSON workbooks', (
   assert.deepEqual(selected.map(item => item.name), ['FLOW.xlsx', 'other.json']);
   assert.throws(() => selectAttachments([attachment('flow.json'), attachment('FLOW.JSON')]), /Multiple json/);
   assert.throws(() => selectAttachments([]), /No .xlsx or .json/);
+});
+
+test('runs a case attachment without creating or updating Test Plans results', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'case-test-'));
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    if (url.pathname.endsWith('/wit/workitems/42')) return Response.json({
+      fields: { 'System.WorkItemType': 'Test Case' }, relations: [attachment('flow.json')],
+    });
+    if (url.pathname.endsWith(`/wit/attachments/${uuid}`)) return new Response('workbook');
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  });
+  try {
+    const options = {
+      collection: 'https://dev.azure.com/org/', project: 'Project', token: 'test-token', caseId: 42,
+      environment: 'local', output: directory, workspace: false,
+    };
+    const passed = await runTestCase(options, async file => {
+      assert.equal(path.extname(file), '.json');
+      return 1;
+    });
+    assert.equal(passed, false);
+    assert.deepEqual(calls, [
+      'GET /org/Project/_apis/wit/workitems/42',
+      `GET /org/Project/_apis/wit/attachments/${uuid}`,
+    ]);
+  } finally { await rm(directory, { recursive: true }); }
+});
+
+test('case-only execution rejects non-test work items and missing attachments', async t => {
+  let response = { fields: { 'System.WorkItemType': 'Bug' }, relations: [] };
+  t.mock.method(globalThis, 'fetch', async (): Promise<Response> => Response.json(response));
+  const options = {
+    collection: 'https://dev.azure.com/org/', project: 'Project', token: 'test-token', caseId: 42,
+    environment: 'local', output: 'unused', workspace: false,
+  };
+  await assert.rejects(runTestCase(options), /not a Test Case/);
+  response = { fields: { 'System.WorkItemType': 'Test Case' }, relations: [] };
+  await assert.rejects(runTestCase(options), /No .xlsx or .json/);
 });
 
 test('creates a manual run and reports one outcome for each selected test point', async t => {

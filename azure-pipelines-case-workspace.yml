@@ -1,0 +1,76 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: serviceConnection
+    displayName: Azure Resource Manager service connection
+    type: string
+    default: "Tom-MS AppTesting-RG"
+  - name: sourceProject
+    type: string
+    default: DHHS-Testing
+  - name: testCaseId
+    displayName: Test Case ID
+    type: string
+  - name: environment
+    type: string
+    default: local
+  - name: scenario
+    type: string
+    default: ALL
+
+pool:
+  vmImage: windows-latest
+
+steps:
+  - task: NodeTool@0
+    displayName: Use Node.js 22
+    inputs:
+      versionSpec: '22.x'
+
+  - pwsh: |
+      New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
+      npm ci
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      npm run build
+      exit $LASTEXITCODE
+    displayName: Install and build
+    env:
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+
+  - task: AzureCLI@2
+    displayName: Run Test Case workbooks on Playwright Workspaces
+    inputs:
+      azureSubscription: ${{ parameters.serviceConnection }}
+      scriptType: pscore
+      scriptLocation: inlineScript
+      inlineScript: |
+        if ([string]::IsNullOrWhiteSpace($env:PLAYWRIGHT_SERVICE_URL) -or $env:PLAYWRIGHT_SERVICE_URL.StartsWith('$(')) {
+          throw 'Set the PLAYWRIGHT_SERVICE_URL pipeline variable to the workspace browser endpoint.'
+        }
+        node dist\src\azure-test-case.js
+        exit $LASTEXITCODE
+    env:
+      PLAYWRIGHT_SERVICE_URL: $(PLAYWRIGHT_SERVICE_URL)
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SOURCE_PROJECT: ${{ parameters.sourceProject }}
+      TEST_CASE_ID: ${{ parameters.testCaseId }}
+      TEST_ENVIRONMENT: ${{ parameters.environment }}
+      TEST_SCENARIO: ${{ parameters.scenario }}
+      USE_WORKSPACE: 'true'
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+
+  - task: PublishTestResults@2
+    displayName: Publish JUnit results
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: '$(Build.ArtifactStagingDirectory)/results/**/junit.xml'
+      failTaskOnFailedTests: false
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish run reports
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)\results
+      artifact: playwright-workspace-results

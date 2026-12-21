@@ -1,7 +1,7 @@
 # Generic Playwright Testing: pipeline hosting and setup
 
-This repository contains the reusable Playwright runner and two Azure DevOps
-pipelines that execute browser workbooks attached to Azure Test Plans cases.
+This repository contains the reusable Playwright runner and Azure DevOps
+pipelines that execute browser workbooks attached to Azure DevOps Test Cases.
 It is the **administrator/developer guide** for setting up where tests run.
 The companion [TestPlanRunnerPlaywright README](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md)
 is the **tester guide**: authoring prompts, attaching files, and running cases
@@ -15,11 +15,12 @@ install Node.js, .NET, or Playwright.
 | Workbook (`.json` or `.xlsx`) | Attached directly to an Azure DevOps **Test Case** work item | Tester or test author |
 | [Test Plan Runner web app](https://github.com/tom600x/TestPlanRunnerPlaywright) | Your hosted HTTPS URL (for example, Azure App Service); separate from this repository | Administrator; see the [launcher hosting guide](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#1-open-or-host-the-test-plan-runner) |
 | Playwright runner and Azure DevOps pipelines | This repository; runs as a pipeline job | Administrator configures the pipeline and its agent/browser access |
-| Browser | Local Chromium on a self-hosted Windows agent **or** remote Chromium in Azure Playwright Workspaces | Administrator selects one of the two pipelines below |
+| Browser | Local Chromium on a self-hosted Windows agent **or** remote Chromium in Azure Playwright Workspaces | Administrator selects the appropriate pipeline below |
 
 The launcher queues a build pipeline; it does not host the browser or execute
 the workbook itself. The pipeline downloads attachments, validates and runs
-them, and writes a Test Plans result. It uses its own `System.AccessToken`, not
+them, and the plan-based pipelines write a Test Plans result. The case-only
+pipelines do not create or update Test Plans results. Each pipeline uses its own `System.AccessToken`, not
 the launcher's PAT or Entra token. The supplied pipelines are manual (`trigger:
 none`, `pr: none`); no schedule or automatic PR trigger is configured.
 
@@ -27,8 +28,8 @@ none`, `pr: none`); no schedule or automatic PR trigger is configured.
 
 1. In Azure DevOps, open **Pipelines > New pipeline > Existing Azure Pipelines
    YAML file** and select this repository.
-2. Choose **one** of the YAML files below. You can register both and let
-   administrators select which is approved in the launcher.
+2. Choose the plan-based and/or case-only YAML files below for your approved
+   execution hosts. Register each desired file as a separate pipeline.
 3. Review/edit the YAML defaults for your organization, project, environment and
    infrastructure. Commit the changes to the branch Azure DevOps will use.
 4. Configure the agent or workspace as described below, grant pipeline
@@ -40,12 +41,28 @@ none`, `pr: none`); no schedule or automatic PR trigger is configured.
 | --- | --- | --- |
 | [`azure-pipelines.yml`](azure-pipelines.yml) | Self-hosted Windows agent, local headless Chromium | Agent must run as a service and have Node.js 22+, npm and Git. YAML currently targets pool `TestSelfHostedAgent` and agent `DevOpsAgentWin11`; edit to match your environment. |
 | [`azure-pipelines-workspace.yml`](azure-pipelines-workspace.yml) | Microsoft-hosted Windows agent, remote browsers in Azure Playwright Workspaces | Configure an Azure Resource Manager service connection and `PLAYWRIGHT_SERVICE_URL`. No local browser install is needed. |
+| [`azure-pipelines-case-agent.yml`](azure-pipelines-case-agent.yml) | Self-hosted Windows agent, one Test Case ID | Configure the agent pool and demand as for the plan-based agent pipeline. |
+| [`azure-pipelines-case-workspace.yml`](azure-pipelines-case-workspace.yml) | Playwright Workspaces, one Test Case ID | Configure its service connection and the `PLAYWRIGHT_SERVICE_URL` pipeline variable. |
 
-Both YAML files use **Windows** and publish JUnit and a run-report artifact
+All YAML files use **Windows** and publish JUnit and a run-report artifact
 even if a test fails (`succeededOrFailed()`). They do not start the
 Test Plan Runner web app or the sample MVC site.
 
 ### Pipeline parameters and defaults
+
+The two **case-only** YAML files accept `testCaseId` (a single positive work
+item ID) and `sourceProject`, plus the same `environment` and `scenario`
+defaults described below. They do not accept a plan, suite, or test point and
+never create or update a Test Plans run. The configured source project defaults
+are used for manual runs; the launcher passes its selected project. The
+workspace variant also accepts `serviceConnection`. Both require
+`System.AccessToken` access to read the Test Case and its attachments. They
+execute each selected attachment using the same XLSX-over-JSON basename
+preference as the plan pipelines, fail if the case or workbook is invalid, and
+publish pipeline results and artifacts. Configure workbook secret variables in
+the case-only execution step exactly as for the existing pipelines.
+
+The following parameters apply to the existing **plan-based** pipelines:
 
 | Parameter | Required / default | What to set |
 | --- | --- | --- |
@@ -184,7 +201,7 @@ The supplied pipelines map `System.AccessToken` for Azure DevOps REST access:
 - The identity used by the **launcher** is separate: it needs access to both
   projects, **Queue builds**, and Test Management permissions to create/assign
   configurations and points. See the [launcher setup and permissions](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#sign-in-and-check-permissions).
-- Neither pipeline needs a personal PAT. The YAML's Azure DevOps REST calls
+- None of the pipelines needs a personal PAT. The YAML's Azure DevOps REST calls
   use `System.AccessToken`; the workspace service connection is only for Azure
   browser authentication.
 - Keep application secrets as **Azure DevOps secret variables** and map them
