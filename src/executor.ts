@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page, TestInfo } from '@playwright/test';
+import type { Dialog, Locator, Page, TestInfo } from '@playwright/test';
 import path from 'node:path';
 import type { ExecutionPlan, ScenarioDefinition, ScenarioResult, StepDefinition, StepResult } from './model';
 import { assertHttpUrl, interpolate, textPattern } from './workbook';
@@ -28,8 +28,30 @@ export function locatorFor(page: Page, plan: ExecutionPlan, name: string): Locat
   }
 }
 
-async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefinition, step: StepDefinition): Promise<void> {
-  const context = { data: scenario.data, variables: plan.variables, secrets: true };
+async function clickAndAcceptConfirm(page: Page, target: Locator, expected: string, timeout: number): Promise<void> {
+  let handler: ((dialog: Dialog) => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const confirmation = new Promise<void>((resolve, reject) => {
+    handler = dialog => {
+      if (dialog.type() !== 'confirm' || dialog.message() !== expected) {
+        void dialog.dismiss().then(() => reject(new Error('Unexpected dialog type or message; dialog was dismissed.')), reject);
+      } else {
+        void dialog.accept().then(resolve, reject);
+      }
+    };
+    page.once('dialog', handler);
+    timer = setTimeout(() => reject(new Error('Expected confirmation dialog did not appear.')), timeout);
+  });
+  try {
+    await Promise.all([target.click({ timeout }), confirmation]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (handler) page.off('dialog', handler);
+  }
+}
+
+async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefinition, step: StepDefinition, captures: Record<string, string>): Promise<void> {
+  const context = { data: scenario.data, variables: plan.variables, captures, secrets: true };
   const value = interpolate(step.value, context);
   const expected = interpolate(step.expected, context);
   const timeout = step.timeoutMs;
@@ -43,6 +65,7 @@ async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefini
       return;
     }
     case 'Click': await target().click({ timeout }); return;
+    case 'ClickAndAcceptConfirm': await clickAndAcceptConfirm(page, target(), expected, timeout); return;
     case 'Fill': await target().fill(value, { timeout }); return;
     case 'SelectOption': await target().selectOption({ label: value }, { timeout }); return;
     case 'Check': await target().check({ timeout }); return;
@@ -56,6 +79,17 @@ async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefini
     case 'AssertTextMatches': await expect(target()).toHaveText(textPattern(expected, `Steps row ${step.row}`), { timeout, useInnerText: true }); return;
     case 'AssertValue': await expect(target()).toHaveValue(expected, { timeout }); return;
     case 'AssertUrl': await expect(page).toHaveURL(expected, { timeout }); return;
+    case 'CaptureText': {
+      const pattern = textPattern(expected, `Steps row ${step.row}`);
+      await expect(target()).toHaveText(pattern, { timeout, useInnerText: true });
+      const text = (await target().innerText({ timeout })).replace(/\s+/g, ' ').trim();
+      const match = pattern.exec(text);
+      if (!match || match.length !== 2 || !match[1]) {
+        throw new Error(`Steps row ${step.row}: CaptureText must match exactly one nonempty capture group.`);
+      }
+      captures[value] = match[1];
+      return;
+    }
     case 'Screenshot': return;
   }
 }
@@ -73,9 +107,15 @@ export async function executeScenario(
     steps: scenario.steps.map(step => initialStep(step, step.enabled ? 'Blocked' : 'Skipped')),
   };
   const masks = new Set(Object.values(plan.elements).filter(element => element.mask).map(element => element.name));
+  const captures: Record<string, string> = Object.create(null) as Record<string, string>;
+  const symbolicCaptures = Object.fromEntries(
+    scenario.steps.filter(step => step.enabled && step.action === 'CaptureText').map(step => [step.value, 'capture-placeholder']),
+  );
   for (const step of scenario.steps) {
-    const symbolic = interpolate(`${step.value} ${step.expected}`, { data: scenario.data, variables: plan.variables, secrets: false });
-    if (symbolic.includes('${env:') && plan.elements[step.target]) masks.add(step.target);
+    const resolved = interpolate(`${step.value} ${step.expected}`, {
+      data: scenario.data, variables: plan.variables, captures: symbolicCaptures, secrets: false,
+    });
+    if (resolved.includes('${env:') && plan.elements[step.target]) masks.add(step.target);
   }
   try {
     for (let index = 0; index < scenario.steps.length; index++) {
@@ -86,7 +126,7 @@ export async function executeScenario(
       await test.step(`${step.number}. ${step.description}`, async () => {
         let failure: string | undefined;
         try {
-          await perform(page, plan, scenario, step);
+          await perform(page, plan, scenario, step, captures);
         } catch (error) {
           failure = redact(error instanceof Error ? error.message : String(error));
         }

@@ -75,3 +75,45 @@ test('validates interpolated text patterns and rejects blank or malformed expres
   input.Steps[1]!.Expected = '';
   assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /Expected regular expression is required/);
 });
+test('capture references must follow a unique enabled capture in the same scenario', () => {
+  const input = document();
+  input.Elements = [{ Name: 'Summary', LocatorType: 'Id', Locator: 'summary' }];
+  const capture = {
+    Scenario: 'Example', Step: '2', Description: 'Capture ID', Action: 'CaptureText',
+    Target: 'Summary', Value: 'AllocationId', Expected: '^Allocation: ([0-9]+)$',
+  };
+  const use = {
+    Scenario: 'Example', Step: '3', Description: 'Check ID', Action: 'AssertText',
+    Target: 'Summary', Expected: '${capture:AllocationId}',
+  };
+  input.Steps.push(capture, use);
+  assert.equal(buildPlan(input, 'x.xlsx', 'local').scenarios[0]!.steps[1]!.action, 'CaptureText');
+  input.Steps[1]!.Enabled = 'false';
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /Unknown capture reference/);
+  input.Steps[1]!.Enabled = 'true';
+  input.Steps.push({ ...capture, Step: '4' });
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /duplicate key "AllocationId"/);
+  input.Steps.pop();
+  input.Steps[1]!.Value = 'bad-name';
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /variable name/);
+  input.Steps[1]!.Value = 'AllocationId';
+  input.Steps[1]!.Expected = '[';
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /not a valid regular expression/);
+  input.Steps[1]!.Expected = '^Allocation: ([0-9]+)$';
+  input.Scenarios.push({ Scenario: 'Other' });
+  input.Steps.push({ ...use, Scenario: 'Other', Step: '1' });
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /Unknown capture reference/);
+});
+test('captured text is returned literally rather than interpreted as another reference', () => {
+  const context = { data: {}, variables: {}, captures: { Value: '${env:SHOULD_NOT_RESOLVE}' }, secrets: true };
+  assert.equal(interpolate('${capture:Value}', context), '${env:SHOULD_NOT_RESOLVE}');
+  assert.throws(() => interpolate('${capture:Missing}', context), /Unknown capture reference/);
+});
+test('confirmation actions require an expected dialog message', () => {
+  const input = document();
+  input.Elements = [{ Name: 'Delete', LocatorType: 'Role', Role: 'button', Locator: 'Delete' }];
+  input.Steps.push({ Scenario: 'Example', Step: '2', Description: 'Confirm', Action: 'ClickAndAcceptConfirm', Target: 'Delete' });
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /expected confirmation message is required/);
+  input.Steps[1]!.Expected = 'Delete this record?';
+  assert.equal(buildPlan(input, 'x.xlsx', 'local').scenarios[0]!.steps[1]!.action, 'ClickAndAcceptConfirm');
+});

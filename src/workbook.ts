@@ -203,7 +203,12 @@ export function buildPlan(document: WorkbookDocument, source: string, environmen
     if (['SelectOption', 'PressKey'].includes(action) && !row.Value?.trim()) throw new Error(`${at}: Value cannot be empty.`);
     if (['AssertText', 'AssertValue', 'AssertUrl'].includes(action) && row.Expected === undefined) throw new Error(`${at}: Expected is required (may be empty for text/value).`);
     if (action === 'AssertUrl' && !row.Expected?.trim()) throw new Error(`${at}: Expected URL is required.`);
+    if (action === 'ClickAndAcceptConfirm' && !row.Expected?.trim()) throw new Error(`${at}: expected confirmation message is required.`);
     if (action === 'AssertTextMatches' && !row.Expected?.trim()) throw new Error(`${at}: Expected regular expression is required.`);
+    if (action === 'CaptureText') {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(row.Value ?? '')) throw new Error(`${at}: CaptureText Value must be a variable name.`);
+      if (!row.Expected?.trim()) throw new Error(`${at}: CaptureText Expected regular expression is required.`);
+    }
     const screenshot = row.Screenshot?.trim() || 'After';
     if (!['After', 'Failure', 'None'].includes(screenshot)) throw new Error(`${at}: unknown Screenshot policy "${screenshot}".`);
     const scenarioSteps = steps[name] ??= [];
@@ -235,16 +240,20 @@ export function buildPlan(document: WorkbookDocument, source: string, environmen
   const plan: ExecutionPlan = { schemaVersion: '1', source: path.resolve(source), environment, variables, elements, scenarios };
   // Validate references before browser launch; retain symbolic secret references in the plan.
   for (const scenario of scenarios) {
+    const captures = dictionary<string>();
     for (const step of scenario.steps) {
-      const context = { data: scenario.data, variables, secrets: false };
+      const context = { data: scenario.data, variables, captures, secrets: false };
       interpolate(step.value, context);
       const expected = interpolate(step.expected, context);
-      if (step.action === 'AssertTextMatches' && !expected.includes('${env:')) {
+      if (['AssertTextMatches', 'CaptureText'].includes(step.action) && !expected.includes('${env:')) {
         textPattern(expected, `Steps row ${step.row}`);
       }
       if (step.action === 'Navigate') {
         const url = interpolate(variables[step.target]!, context);
         if (!url.includes('${env:')) assertHttpUrl(url, `Steps row ${step.row} Navigate`);
+      }
+      if (step.enabled && step.action === 'CaptureText') {
+        addUnique(captures, step.value, 'capture-placeholder', `Steps row ${step.row}`);
       }
     }
   }
@@ -268,17 +277,21 @@ export function assertHttpUrl(value: string, at: string): void {
 }
 
 export function interpolate(value: string, context: {
-  data: Record<string, string>; variables: Record<string, string>; secrets: boolean;
+  data: Record<string, string>; variables: Record<string, string>; captures?: Record<string, string>; secrets: boolean;
 }, depth = 0): string {
   if (depth > 10) throw new Error('Variable references are cyclic or nested more than 10 levels.');
   return value.replace(/\$\{([^}]+)\}/g, (_match: string, token: string) => {
     const separator = token.indexOf(':');
     const kind = token.slice(0, separator);
     const key = token.slice(separator + 1);
-    if (separator < 1 || !key || !['data', 'var', 'env'].includes(kind)) throw new Error(`Unsupported reference "\${${token}}".`);
+    if (separator < 1 || !key || !['data', 'var', 'env', 'capture'].includes(kind)) throw new Error(`Unsupported reference "\${${token}}".`);
     if (kind === 'env') {
       if (process.env[key] === undefined) throw new Error(`Missing environment variable "${key}".`);
       return context.secrets ? process.env[key]! : `\${env:${key}}`;
+    }
+    if (kind === 'capture') {
+      if (!context.captures || !Object.hasOwn(context.captures, key)) throw new Error(`Unknown capture reference "${key}".`);
+      return context.captures[key]!;
     }
     const map = kind === 'data' ? context.data : context.variables;
     if (!Object.hasOwn(map, key)) throw new Error(`Unknown ${kind} reference "${key}".`);

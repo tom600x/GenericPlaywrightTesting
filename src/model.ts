@@ -1,7 +1,7 @@
 export const actions = [
-  'Navigate', 'Click', 'Fill', 'SelectOption', 'Check', 'Uncheck', 'PressKey',
+  'Navigate', 'Click', 'ClickAndAcceptConfirm', 'Fill', 'SelectOption', 'Check', 'Uncheck', 'PressKey',
   'Hover', 'Focus', 'ScrollIntoView', 'AssertVisible', 'AssertText', 'AssertTextMatches',
-  'AssertValue', 'AssertUrl', 'Screenshot',
+  'AssertValue', 'AssertUrl', 'CaptureText', 'Screenshot',
 ] as const;
 export type Action = typeof actions[number];
 export const locatorTypes = ['Role', 'Label', 'TestId', 'Placeholder', 'Text', 'Id', 'Css'] as const;

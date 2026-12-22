@@ -311,6 +311,7 @@ rather than an element.
 | --- | --- |
 | `Navigate` | Target = environment URL key; requires absolute HTTP(S), without embedded credentials; HTTP 4xx/5xx fail |
 | `Click` | Click the target |
+| `ClickAndAcceptConfirm` | Click the target and accept only a JavaScript confirm dialog whose message exactly matches `Expected`; unexpected dialogs are dismissed and fail the step |
 | `Fill` | Value = text; replaces current contents |
 | `SelectOption` | Value = exact option label in a native HTML select |
 | `Check` / `Uncheck` | Set checkbox/radio state as supported by Playwright |
@@ -321,6 +322,7 @@ rather than an element.
 | `AssertTextMatches` | Expected = JavaScript regex source, no `/.../` delimiters or flags; searches by default, so use `^`/`$` for an entire field |
 | `AssertValue` | Expected = exact input value |
 | `AssertUrl` | Expected = exact full URL (not a regex/glob) |
+| `CaptureText` | Value = capture name; Expected = JavaScript regex with exactly one nonempty capture group; waits for matching rendered text and saves the group for later steps in this scenario/dataset run |
 | `Screenshot` | Capture page evidence |
 
 Playwright auto-waits; assertions retry to their timeout. There is no fixed
@@ -341,6 +343,13 @@ escaped (for example `"^Count: \\d+$"`); in Excel enter `^Count: \d+$`.
   `${env:TEST_PASSWORD}` references a process environment variable. Nested
   references are supported; unknown references, missing process variables and
   cycles fail validation. Locators are static and do not interpolate variables.
+- After an enabled `CaptureText` step, `${capture:Name}` can be used in a later
+  step's `Value` or `Expected`. Each name must be unique within the scenario;
+  captured values are isolated to the current scenario/dataset run and are not
+  interpreted as further references. The pattern should be anchored when
+  matching a whole field. A nonmatch, missing group, multiple groups, or empty
+  captured value fails the step and blocks subsequent steps. Captured values
+  are not automatically treated as secrets; mask sensitive page elements.
 - Locator types: `Role` (exact accessible name; set `Role` to e.g. `button`),
   `Label` (exact label), `TestId` (`data-testid`), `Placeholder` (exact
   placeholder), `Text` (exact rendered text), `Id` (literal DOM ID, not CSS)
