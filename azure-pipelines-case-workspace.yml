@@ -51,7 +51,7 @@ steps:
         node dist\src\azure-test-case.js
         exit $LASTEXITCODE
     env:
-       PLAYWRIGHT_SERVICE_URL: wss://eastus.api.playwright.microsoft.com/playwrightworkspaces/54fde998-2e43-412a-829f-c989accf1e27/browsers
+      PLAYWRIGHT_SERVICE_URL: $(PLAYWRIGHT_SERVICE_URL)
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SOURCE_PROJECT: ${{ parameters.sourceProject }}
       TEST_CASE_ID: ${{ parameters.testCaseId }}
