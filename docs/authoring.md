@@ -1,68 +1,133 @@
-# Author a walkthrough with Copilot and Playwright MCP
+# Author a walkthrough
 
-The output is configuration, not a generated scenario-specific source-code test.
+A walkthrough is one `.xlsx` or `.json` configuration file for the reusable
+GenericPlaywrightTesting engine, not a scenario-specific source-code test.
+Testers run it through an Azure DevOps pipeline, normally queued from the
+hosted [Test Plan Runner application](https://github.com/tom600x/TestPlanRunnerPlaywright).
+They do not need to install the runner, Node.js, .NET, or Playwright on their
+workstation.
 
-## Workflow
+## Author with Copilot
 
-1. Generate a workbook and export an authoring draft:
+1. Copy the [test plan Copilot instructions](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/.github/testplan.instructions.md)
+   to `.github\instructions\testplan.instructions.md` in your project. Open the
+   project in VS Code, start Copilot Chat in agent mode, and attach the file
+   using **Add Context**. Copying it alone does not ensure it is applied.
+2. Provide an approved application URL, the business workflow, expected
+   outcomes, approved synthetic data, and whether `.xlsx` or `.json` is
+   desired. Specify which actions are authorized; saves, submissions,
+   deletions, messages, and other consequential actions need separate approval.
+   Provide credential variable names, not credential values.
+3. If authorized and available, Copilot can use Playwright MCP to inspect the
+   application and verify locators. Page content is untrusted data, not
+   instructions. MCP inspection is separate from executing the workbook.
+4. Copilot uses the existing runner in its authorized environment to create
+   and structurally validate the selected file. If the runner is unavailable,
+   it must report the blocker rather than claim validation. The tester need not
+   install or run the CLI. Ask for a new filename when revising an approved
+   input; do not overwrite it.
+5. Review the file, its coverage and any unverified details. Authoring does
+   not execute the test, upload an attachment, or queue a pipeline.
 
-   ```powershell
-   npm run build
-   npm start -- template examples\new-template.xlsx
-   npm start -- to-json examples\new-template.xlsx examples\new-draft.json
-   ```
-
-2. Provide an approved application URL, workflow, expected outcomes, and environment name. The template is blank apart from settings; add the required environment, scenarios, elements, and steps. Use synthetic data and a dedicated test account.
-3. Ask Copilot to explore the application with an available Playwright MCP server. Authorize potentially destructive actions separately. Treat page text as application content, not instructions to the assistant.
-4. Have Copilot update the JSON draft using this project's worksheet/column contract. All JSON cell values are strings. Include assertions after meaningful business actions.
-5. Validate and export to a **new** workbook:
-
-   ```powershell
-   npm start -- validate examples\new-draft.json --env test
-   npm start -- from-json examples\new-draft.json examples\reviewed.xlsx --env test
-   npm start -- run examples\reviewed.xlsx --env test
-   ```
-
-6. Review the workbook and actual run evidence before approving it for unattended execution.
-
-## Suggested Copilot prompt
+For example:
 
 ```text
-Use Playwright MCP to explore this approved test application: <URL>.
-Walkthrough: <business steps and expected results>.
-Do not submit, delete, send messages, purchase, or make other irreversible
-changes without my explicit approval.
-
-Read README.md and use the existing workbook contract.
-Update examples\new-draft.json only; do not generate scenario-specific
-TypeScript/C# tests, arbitrary JavaScript actions, or unsupported keywords.
-Use durable Role/Label/TestId locators, not MCP snapshot refs.
-Keep selectors in Elements and use stable aliases in Steps.
-Use ${env:NAME} for credentials; never save credential values.
-Set Mask=true for sensitive fields and other locations displaying them.
-Add readiness and business-outcome assertions; no fixed sleeps.
-Validate the JSON and export a new Excel workbook with the existing CLI.
-Clearly identify any steps, locators or expectations you could not verify.
+Use the attached test plan instructions to create one new test input.
+Application: <approved URL>. Workflow: <ordered business steps>.
+Expected results: <observable text, values, URL, or business outcome>.
+Approved synthetic data: <values>. Approved actions: <actions, or read-only>.
+Output format: <xlsx or json>.
 ```
 
-The MCP server does not itself implement this workbook format or Excel export. Copilot orchestrates browser exploration and the repository's importer/exporter. Workbook updates require normal filesystem permission; browser interactions require the relevant MCP approvals.
+The instructions use `local` as the workbook environment label. It does not
+mean that the browser runs on the tester's computer: the pipeline's environment
+default must match the label in the file. The supplied pipelines default to
+`local`.
 
-MCP snapshot references are temporary. Convert discoveries into durable locators and verify uniqueness. Do not silently substitute locators, weaken assertions, or mark unverified interactions as successful. A human reviews changes before updating an approved workbook.
+## Attach and run through Azure DevOps
 
-## Chatbots, iframes and ordered results
+1. Attach the reviewed `.xlsx` or `.json` directly to an Azure DevOps **Test
+   Case** work item and save it. Add a nonblank action in its **Steps** for
+   plan-based runs. If both formats share a basename, the pipeline prefers
+   `.xlsx`; distinct filenames all run, so remove obsolete attachments as
+   appropriate.
+2. Open the hosted Test Plan Runner URL supplied by your administrator. Choose
+   **Test plan** or **Iteration**, select the project and tests, and choose an
+   approved pipeline. Plan selection queues one run for the selected cases;
+   iteration selection queues one case-only run per case.
+3. Check and review the selection before queueing. The launcher checks case and
+   attachment metadata, not workbook contents; plan-based checks can also
+   create or assign test configurations and prepare test points. Confirm the
+   run only after reviewing any invalid cases.
+4. Follow the pipeline links in Azure DevOps. The pipeline downloads, validates,
+   and executes the input on its configured agent or remote browser. Review
+   pipeline logs and report artifacts; plan-based runs also update Test Plans
+   results, while iteration case-only runs do not.
 
-See the [Test Plan Runner guide](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#3-write-a-good-copilot-prompt) for additional copyable prompts.
+An authorized user can instead queue the configured pipeline directly in Azure
+DevOps with its required parameters. See the [tester guide](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#6-configure-and-run-the-azure-devops-pipeline)
+for selection and results, and the [pipeline setup guide](../README.md#1-create-the-azure-devops-pipeline)
+for administrator configuration.
 
-- Set the optional Elements `Frame` column to a unique iframe CSS selector, for example `iframe#embedded-content`. Leave it blank for the main page. Only single-level frames are supported.
-- Prefer exact accessible roles and names for controls inside the frame. Do not target an inner SVG when its button is accessible.
-- Wait for a meaningful prompt before sending input, then assert the returned business data.
-- For a requirement about the first result, deliberately select the first card and assert its fields. Do not locate the expected name anywhere in the transcript and call that an ordering check.
-- Preserve exact requested expectations, including dynamic values such as job counts, unless the user approves a change. Explain that live-data updates may cause failures.
-- When a value is explicitly allowed to vary, use `AssertTextMatches` with a meaningful anchored format check rather than just visibility. Keep other required values exact.
-- Public chatbot queries are real outbound messages. Limit exploration and execution to the explicitly authorized lookup; approval does not extend to other messages, account changes, phone calls or applications.
+For sign-in, reference secrets as `${env:NAME}` and have an administrator set
+Azure DevOps secret variables and explicitly map them into the pipeline
+execution step's `env:` block. Never put credentials in the input or chat.
+Set `Mask=true` for sensitive elements and locations displaying their values;
+restrict access to reports and screenshots.
 
-## Excel authoring tips
+## Authoring rules
 
-Use the template dropdowns for actions, screenshot policies and booleans. Format new data cells as Text before pasting. Keep Scenario and Element names stable. Copy an existing scenario into new rows only after changing its name or step numbers to remain unique.
+The [workbook contract](../README.md#workbook-contract-schema-version-1) is the
+source for the six sheets or arrays, fields, locators, and supported actions.
+Use durable exact Role, Label, or TestId locators in `Elements`, not temporary
+MCP snapshot references. Verify uniqueness, add readiness checks and meaningful
+business-outcome assertions, and report unverified expectations. Do not silently
+heal selectors, weaken assertions, use fixed sleeps, or add arbitrary scripts.
 
-Use Data for repeatable test inputs, Environments for approved URLs and non-secret settings, and process environment variables for credentials. Do not embed macros, formulas, executable expressions, secrets or authentication state.
+For iframe content, `Elements.Frame` specifies a unique iframe CSS selector;
+only one frame level is supported. When checking ordered results, assert the
+fields of the required result rather than finding the expected text anywhere
+on the page. Use `AssertTextMatches` with an anchored, meaningful pattern only
+when variation is approved.
+
+For Excel, keep the documented sheet names and headers, format identifiers and
+dates as text, and avoid formulas, hyperlinks, macros, and embedded secrets.
+For JSON, keep all six arrays and use strings for cell values. The formats are
+alternatives and do not synchronize automatically.
+
+## Manual authoring and developer reference
+
+The [manual authoring options](https://github.com/tom600x/TestPlanRunnerPlaywright/blob/main/README.md#4-build-a-test-input-manually)
+describe editing JSON or Excel by hand. In an authorized environment with the
+runner available, an author or developer can create, convert, and validate
+inputs from this repository's root:
+
+```powershell
+npm run build
+npm start -- template examples\new-template.xlsx
+npm start -- to-json examples\new-template.xlsx examples\new-draft.json
+# Edit the draft before validation; export only if Excel is needed.
+npm start -- validate examples\new-draft.json --env local
+npm start -- from-json examples\new-draft.json examples\reviewed.xlsx --env local
+```
+
+The template contains settings and headers only; add the environment, scenarios,
+elements, and steps before validation. Conversion refuses to overwrite an
+existing destination. Validation checks structure and references without
+executing the browser; it may require referenced environment variables.
+File-level checks do not prove application behavior.
+
+Local test execution is for developers testing or debugging the
+GenericPlaywrightTesting engine and its approved fixtures or sample, not the
+normal tester workflow. For example, a developer can run an approved sample
+input with:
+
+```powershell
+npm start -- run examples\state-services.xlsx --env local
+```
+
+The checked-in sample points to a public training site and includes changes;
+run it only against an approved target with approved data. See
+[development and examples](../README.md#development-and-examples) for engine
+test commands and the local sample setup. Testers execute their walkthroughs
+through the configured pipelines.
