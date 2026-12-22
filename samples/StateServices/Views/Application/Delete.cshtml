@@ -1,8 +1,0 @@
-@model HouseholdMember
-@{ ViewData["Title"] = "Delete household member"; }
-<h1>Delete household member</h1>
-<div role="alert" class="warning">This removes only this synthetic record from your demonstration session.</div>
-<p>Remove <strong data-testid="delete-member-name">@Model.Name</strong> from the household?</p>
-<form asp-action="Delete" asp-route-id="@Model.Id" method="post">
-    <div class="actions"><a asp-action="Household" class="secondary">Cancel</a><button class="danger" type="submit">Confirm delete</button></div>
-</form>
