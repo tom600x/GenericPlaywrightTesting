@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { downloadTypes } from './download';
 import { actions, columns, emptyDocument, locatorTypes } from './model';
 import type { Action, ElementDefinition, ExecutionPlan, LocatorType, Row, SheetName, StepDefinition, WorkbookDocument } from './model';
 
@@ -245,8 +246,15 @@ export function buildPlan(document: WorkbookDocument, source: string, environmen
       const context = { data: scenario.data, variables, captures, secrets: false };
       interpolate(step.value, context);
       const expected = interpolate(step.expected, context);
-      if (['AssertTextMatches', 'CaptureText'].includes(step.action) && !expected.includes('${env:')) {
+      if ((['AssertTextMatches', 'CaptureText'].includes(step.action) || step.action === 'Download' && expected.trim())
+        && !expected.includes('${env:')) {
         textPattern(expected, `Steps row ${step.row}`);
+      }
+      if (step.action === 'Download') {
+        const type = interpolate(step.value, context);
+        if (!(downloadTypes as readonly string[]).includes(type)) {
+          throw new Error(`Steps row ${step.row}: Download Value must be ${downloadTypes.join(' or ')}.`);
+        }
       }
       if (step.action === 'Navigate') {
         const url = interpolate(variables[step.target]!, context);

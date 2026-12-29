@@ -324,6 +324,16 @@ rather than an element.
 | `AssertUrl` | Expected = exact full URL (not a regex/glob) |
 | `CaptureText` | Value = capture name; Expected = JavaScript regex with exactly one nonempty capture group; waits for matching rendered text and saves the group for later steps in this scenario/dataset run |
 | `Screenshot` | Capture page evidence |
+| `Download` | Click the target, wait for a file and check its content; Value = `pdf` or `xlsx`; Expected = optional JavaScript regex the file text must match |
+
+`Download` accepts files started from the current page or a new tab, and uses
+`TimeoutMs` as the wait for the download to start. A PDF must contain readable
+text; an XLSX must contain at least two non-empty rows (a header and data).
+Legacy `.xls` is not supported. These checks cannot tell report headings from
+report records, so set `Expected` to a value that only real data would contain
+when that matters. Text is whitespace-normalized before matching. The report
+records the file size and page or row count. The downloaded file is deleted
+after the check, because exports can contain personal data.
 
 Playwright auto-waits; assertions retry to their timeout. There is no fixed
 sleep, arbitrary JavaScript or silent selector healing. A click passing does not
@@ -412,8 +422,8 @@ npm run test:browser
 `npm test` covers workbook and report behavior without a browser;
 `npm run test:browser` exercises supported actions and status handling with
 a temporary fixture (install Chromium first). Version one supports Chromium,
-one page per scenario and single-level iframe scoping; nested frames, multiple
-tabs, file uploads/downloads, shared login flows and scheduling are not
+one page per scenario and single-level iframe scoping; nested frames, driving
+multiple tabs, file uploads, shared login flows and scheduling are not
 implemented. Only execute trusted workbooks against approved targets.
 `package.json` overrides ExcelJS's transitive `glob`, `unzipper` and `uuid`
 dependencies; retain the overrides when regenerating the lockfile and recheck

@@ -84,6 +84,9 @@ MCP snapshot references. Verify uniqueness, add readiness checks and meaningful
 business-outcome assertions, and report unverified expectations. Do not silently
 heal selectors, weaken assertions, use fixed sleeps, or add arbitrary scripts.
 
+To check a report export, use the `Download` action with `Value` set to `pdf` or
+`xlsx` and, when headings alone would not prove data exists, an `Expected` regex.
+
 For iframe content, `Elements.Frame` specifies a unique iframe CSS selector;
 only one frame level is supported. When checking ordered results, assert the
 fields of the required result rather than finding the expected text anywhere

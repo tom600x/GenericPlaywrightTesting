@@ -19,6 +19,7 @@ export async function writeReports(
     <tbody>${scenario.steps.map(step => `<tr><td>${step.number} / ${step.row}</td><td>${html(step.description)}</td>
     <td>${html(step.action)}<br>${html(step.target)}</td><td class="${step.status}">${step.status}</td><td>${step.durationMs} ms</td>
     <td>${step.screenshot ? `<a href="${html(step.screenshot)}"><img loading="lazy" src="${html(step.screenshot)}" alt="Step ${step.number} screenshot"></a>` : ''}
+    ${step.download ? `<p>Downloaded ${html(step.download)}</p>` : ''}
     ${step.error ? `<pre>${html(step.error)}</pre>` : ''}</td></tr>`).join('')}</tbody></table></section>`).join('');
   await writeFile(path.join(output, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -44,12 +45,12 @@ ${errors.map(error => `<pre>${html(error)}</pre>`).join('')}${sections}</body></
   scenarioSheet.addRow(['Scenario', 'Dataset', 'Status', 'Error']);
   for (const scenario of scenarios) scenarioSheet.addRow([scenario.name, scenario.dataset, scenario.status, scenario.error ?? '']);
   const sheet = workbook.addWorksheet('Steps', { views: [{ state: 'frozen', ySplit: 1 }] });
-  sheet.addRow(['Scenario', 'Dataset', 'Step', 'Excel row', 'Description', 'Action', 'Target', 'Status', 'DurationMs', 'Screenshot', 'Error']);
+  sheet.addRow(['Scenario', 'Dataset', 'Step', 'Excel row', 'Description', 'Action', 'Target', 'Status', 'DurationMs', 'Screenshot', 'Error', 'Download']);
   for (const scenario of scenarios) {
     for (const step of scenario.steps) {
       sheet.addRow([scenario.name, scenario.dataset, step.number, step.row, step.description, step.action,
         step.target, step.status, step.durationMs,
-        step.screenshot ? { text: 'Open screenshot', hyperlink: step.screenshot } : '', step.error ?? '']);
+        step.screenshot ? { text: 'Open screenshot', hyperlink: step.screenshot } : '', step.error ?? '', step.download ?? '']);
     }
   }
   for (const worksheet of [scenarioSheet, sheet]) {

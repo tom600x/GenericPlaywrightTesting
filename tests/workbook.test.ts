@@ -117,3 +117,11 @@ test('confirmation actions require an expected dialog message', () => {
   input.Steps[1]!.Expected = 'Delete this record?';
   assert.equal(buildPlan(input, 'x.xlsx', 'local').scenarios[0]!.steps[1]!.action, 'ClickAndAcceptConfirm');
 });
+test('download actions require a supported file type', () => {
+  const input = document();
+  input.Elements = [{ Name: 'Export', LocatorType: 'Role', Role: 'link', Locator: 'Export' }];
+  input.Steps.push({ Scenario: 'Example', Step: '2', Description: 'Export', Action: 'Download', Target: 'Export', Value: 'xls' });
+  assert.throws(() => buildPlan(input, 'x.xlsx', 'local'), /must be pdf or xlsx/);
+  input.Steps[1]!.Value = 'xlsx';
+  assert.equal(buildPlan(input, 'x.xlsx', 'local').scenarios[0]!.steps[1]!.action, 'Download');
+});

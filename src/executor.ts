@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Dialog, Locator, Page, TestInfo } from '@playwright/test';
 import path from 'node:path';
+import { downloadAndVerify } from './download';
+import type { DownloadType } from './download';
 import type { ExecutionPlan, ScenarioDefinition, ScenarioResult, StepDefinition, StepResult } from './model';
 import { assertHttpUrl, interpolate, textPattern } from './workbook';
 
@@ -50,7 +52,10 @@ async function clickAndAcceptConfirm(page: Page, target: Locator, expected: stri
   }
 }
 
-async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefinition, step: StepDefinition, captures: Record<string, string>): Promise<void> {
+async function perform(
+  page: Page, plan: ExecutionPlan, scenario: ScenarioDefinition, step: StepDefinition, captures: Record<string, string>,
+  record: StepResult, info: TestInfo,
+): Promise<void> {
   const context = { data: scenario.data, variables: plan.variables, captures, secrets: true };
   const value = interpolate(step.value, context);
   const expected = interpolate(step.expected, context);
@@ -91,6 +96,13 @@ async function perform(page: Page, plan: ExecutionPlan, scenario: ScenarioDefini
       return;
     }
     case 'Screenshot': return;
+    case 'Download': {
+      const pattern = expected.trim() ? textPattern(expected, `Steps row ${step.row}`) : undefined;
+      record.download = await downloadAndVerify(
+        page, target(), value as DownloadType, pattern, info.outputPath(`step-${step.number}-download.${value}`), timeout,
+      );
+      return;
+    }
   }
 }
 
@@ -126,7 +138,7 @@ export async function executeScenario(
       await test.step(`${step.number}. ${step.description}`, async () => {
         let failure: string | undefined;
         try {
-          await perform(page, plan, scenario, step, captures);
+          await perform(page, plan, scenario, step, captures, record, info);
         } catch (error) {
           failure = redact(error instanceof Error ? error.message : String(error));
         }

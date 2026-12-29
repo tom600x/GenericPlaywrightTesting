@@ -1,7 +1,7 @@
 export const actions = [
   'Navigate', 'Click', 'ClickAndAcceptConfirm', 'Fill', 'SelectOption', 'Check', 'Uncheck', 'PressKey',
   'Hover', 'Focus', 'ScrollIntoView', 'AssertVisible', 'AssertText', 'AssertTextMatches',
-  'AssertValue', 'AssertUrl', 'CaptureText', 'Screenshot',
+  'AssertValue', 'AssertUrl', 'CaptureText', 'Screenshot', 'Download',
 ] as const;
 export type Action = typeof actions[number];
 export const locatorTypes = ['Role', 'Label', 'TestId', 'Placeholder', 'Text', 'Id', 'Css'] as const;
@@ -65,6 +65,7 @@ export interface StepResult {
   status: Status;
   durationMs: number;
   screenshot?: string;
+  download?: string;
   error?: string;
 }
 export interface ScenarioResult {

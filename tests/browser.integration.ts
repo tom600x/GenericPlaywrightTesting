@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
+import ExcelJS from 'exceljs';
 import { demoHtml, sampleDocument } from './fixtures';
 import { writeDocument } from '../src/workbook';
 import { emptyDocument } from '../src/model';
@@ -149,6 +150,114 @@ test('real Excel execution covers actions, screenshots, failure blocking and ind
     assert.match(junit, /skipped="1"/);
     const workbook = await readFile(filename);
     assert.ok(workbook.length > 1000);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(directory, { recursive: true });
+  }
+});
+
+function samplePdf(text: string): Buffer {
+  const content = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${content.length}>>stream\n${content}\nendstream`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    + offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+    + `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+}
+
+async function sampleXlsx(rows: string[][]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet('Report').addRows(rows);
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+test('download verifies PDF and XLSX content, including files opened in a new tab', { timeout: 120000 }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'workbook-download-'));
+  const files: Record<string, Buffer> = {
+    '/report.pdf': samplePdf('Agency Alpha'),
+    '/blank.pdf': samplePdf(''),
+    '/report.xlsx': await sampleXlsx([['Agency'], ['Agency Alpha']]),
+    '/header.xlsx': await sampleXlsx([['Agency']]),
+    '/error.xlsx': Buffer.from('<html>Report failed</html>'),
+  };
+  const server = createServer((request, response) => {
+    const file = files[request.url!];
+    if (file) {
+      response.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${request.url!.slice(1)}"`,
+      });
+      response.end(file);
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(`<!doctype html><html><body>${Object.keys(files).map(name => `<a href="${name}">${name.slice(1)}</a>`).join(' ')}
+      <a href="/report.pdf" target="_blank">New tab</a><button>Nothing</button></body></html>`);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const document = emptyDocument();
+    document.Settings = [{ Key: 'SchemaVersion', Value: '1' }];
+    document.Environments = [{ Environment: 'local', Key: 'Home', Value: `http://127.0.0.1:${address.port}/` }];
+    const cases: { name: string; link: string; type: string; expected?: string; error?: RegExp }[] = [
+      { name: 'Pdf', link: 'report.pdf', type: 'pdf', expected: 'Agency Alpha' },
+      { name: 'Xlsx', link: 'report.xlsx', type: 'xlsx', expected: 'Agency Alpha' },
+      { name: 'NewTab', link: 'New tab', type: 'pdf' },
+      { name: 'BlankPdf', link: 'blank.pdf', type: 'pdf', error: /no readable text/ },
+      { name: 'HeaderOnly', link: 'header.xlsx', type: 'xlsx', error: /no data rows/ },
+      { name: 'ErrorPage', link: 'error.xlsx', type: 'xlsx', error: /not an \.xlsx workbook/ },
+      { name: 'Mismatch', link: 'report.xlsx', type: 'xlsx', expected: 'Agency Beta', error: /does not match Expected/ },
+      { name: 'NoDownload', link: 'Nothing', type: 'pdf', error: /No file download started/ },
+    ];
+    for (const { name, link, type, expected } of cases) {
+      document.Scenarios.push({ Scenario: name });
+      document.Elements.push({ Name: name, LocatorType: 'Text', Locator: link });
+      document.Steps.push(
+        { Scenario: name, Step: '1', Description: 'Open fixture', Action: 'Navigate', Target: 'Home', Screenshot: 'None' },
+        { Scenario: name, Step: '2', Description: 'Download report', Action: 'Download', Target: name, Value: type, Expected: expected ?? '', TimeoutMs: '5000' },
+      );
+    }
+    const filename = path.join(directory, 'input.xlsx');
+    await writeDocument(document, filename);
+    const { code, log } = await new Promise<{ code: number | null; log: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [
+        path.resolve(__dirname, '..', 'src', 'cli.js'), 'run', filename, '--output', path.join(directory, 'runs'),
+      ], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0' } });
+      let log = '';
+      child.stdout.on('data', data => { log += String(data); });
+      child.stderr.on('data', data => { log += String(data); });
+      child.once('error', reject);
+      child.once('exit', code => resolve({ code, log }));
+    });
+    assert.equal(code, 1, log);
+    const [run] = await readdir(path.join(directory, 'runs'));
+    assert.ok(run);
+    const output = path.join(directory, 'runs', run);
+    const report = JSON.parse(await readFile(path.join(output, 'results.json'), 'utf8')) as { scenarios: ScenarioResult[] };
+    for (const [index, { name, error }] of cases.entries()) {
+      const step = report.scenarios[index]!.steps[1]!;
+      assert.equal(step.status, error ? 'Failed' : 'Passed', `${name}: ${step.error}\n${log}`);
+      if (error) assert.match(step.error!, error);
+      else assert.match(step.download!, /bytes/);
+    }
+    const kept = (await readdir(output, { recursive: true })).filter(name => /-download\.(pdf|xlsx)$/.test(name));
+    assert.deepEqual(kept, [], 'Downloaded report files are not retained');
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(directory, { recursive: true });
