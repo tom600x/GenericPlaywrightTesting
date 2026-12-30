@@ -1,3 +1,10 @@
+# Test-plan selection pipeline: runs workbooks in managed Playwright Workspaces rather than on a
+# self-hosted browser agent.
+# Queue from TestPlanRunnerPlaywright's project/plan/suite selection flow. The runner passes the
+# selected testPlanId, testSuiteId, testCaseIds, and matching testPointIds, along with sourceProject,
+# environment, and scenario. The pipeline executes azure-test-plan.js and publishes JUnit results
+# plus the playwright-workspace-results artifact.
+
 trigger: none
 pr: none
 

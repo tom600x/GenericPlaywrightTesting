@@ -1,41 +1,25 @@
-# Runs a workbook headless on a self-hosted agent using local browsers (no Playwright Workspaces).
-# Queue it manually once the self-hosted agent is online.
+# Single-test-case pipeline for the TestPlanRunnerPlaywright ADO Testing/iteration selection flow.
+# The app selects cases from an Azure DevOps project iteration and queues a separate run per case,
+# passing sourceProject and testCaseId (not the test-plan/suite/test-point parameter set), plus
+# environment and scenario. This variant runs azure-test-case.js with local Chromium on the
+# Windows self-hosted agent and publishes JUnit results plus the playwright-results artifact.
+
 trigger: none
 pr: none
 
 parameters:
-  - name: poolName
-    displayName: Self-hosted agent pool (fixed)
-    type: string
-    default: TestSelfHostedAgent
   - name: sourceProject
-    displayName: Azure DevOps project containing the test plan
     type: string
     default: DHS-QA
-  - name: testPlanId
-    displayName: Test plan ID
-    type: string
-  - name: testSuiteId
-    displayName: Test suite ID (direct members only)
-    type: string
-  - name: testCaseIds
-    displayName: Test case IDs (comma-separated, or ALL)
-    type: string
-    default: ALL
-  - name: testPointIds
-    displayName: One test point ID per selected case (comma-separated)
+  - name: testCaseId
+    displayName: Test Case ID
     type: string
   - name: environment
-    displayName: Workbook environment (--env)
     type: string
     default: local
   - name: scenario
-    displayName: Scenario (ALL runs every enabled scenario)
     type: string
     default: ALL
-
-variables:
-  resultsDir: $(Build.ArtifactStagingDirectory)/results
 
 pool:
   name: TestSelfHostedAgent
@@ -45,20 +29,15 @@ pool:
 
 steps:
   - powershell: |
-      if ($env:POOL_NAME -ne 'TestSelfHostedAgent') {
-        throw 'This pipeline uses the fixed pool TestSelfHostedAgent. Update the YAML to change pools.'
-      }
       New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
       & .\scripts\prepare-agent-install.ps1 -SourceDirectory $env:SOURCE_DIR -SourceVersion $env:SOURCE_VERSION -CacheDirectory $env:INSTALL_CACHE
     displayName: Prepare or reuse runner installation
     env:
-      POOL_NAME: ${{ parameters.poolName }}
-      RESULTS_DIR: $(resultsDir)
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
       SOURCE_DIR: $(Build.SourcesDirectory)
       SOURCE_VERSION: $(Build.SourceVersion)
       INSTALL_CACHE: $(Agent.HomeDirectory)\playwright-runner-cache
 
-  # Uses PLAYWRIGHT_BROWSERS_PATH if set on the agent; otherwise the service account's default cache.
   - powershell: |
       Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
       npx.cmd playwright install chromium
@@ -69,33 +48,31 @@ steps:
 
   - powershell: |
       Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
-      node dist\src\azure-test-plan.js
+      node dist\src\azure-test-case.js
       exit $LASTEXITCODE
-    displayName: Run test plan cases headless
+    displayName: Run Test Case workbooks
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SOURCE_PROJECT: ${{ parameters.sourceProject }}
-      TEST_PLAN_ID: ${{ parameters.testPlanId }}
-      TEST_SUITE_ID: ${{ parameters.testSuiteId }}
-      TEST_CASE_IDS: ${{ parameters.testCaseIds }}
-      TEST_POINT_IDS: ${{ parameters.testPointIds }}
+      TEST_CASE_ID: ${{ parameters.testCaseId }}
       TEST_ENVIRONMENT: ${{ parameters.environment }}
       TEST_SCENARIO: ${{ parameters.scenario }}
       USE_WORKSPACE: 'false'
-      RESULTS_DIR: $(resultsDir)
-      RUNNER_INSTALL_PATH: $(runnerInstallPath)
+      RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+      GREENPORT_USERNAME: $(GREENPORT_USERNAME)
+      GREENPORT_PASSWORD: $(GREENPORT_PASSWORD)
 
   - task: PublishTestResults@2
     displayName: Publish JUnit results
     condition: succeededOrFailed()
     inputs:
       testResultsFormat: JUnit
-      testResultsFiles: '$(resultsDir)/**/junit.xml'
+      testResultsFiles: '$(Build.ArtifactStagingDirectory)/results/**/junit.xml'
       failTaskOnFailedTests: false
 
   - task: PublishPipelineArtifact@1
     displayName: Publish run reports
     condition: succeededOrFailed()
     inputs:
-      targetPath: $(resultsDir)
+      targetPath: $(Build.ArtifactStagingDirectory)\results
       artifact: playwright-results

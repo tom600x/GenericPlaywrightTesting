@@ -1,50 +1,57 @@
+# Single-test-case pipeline for TestPlanRunnerPlaywright's ADO Testing/iteration selection flow.
+# The app queues one run per selected case, passing sourceProject and testCaseId, plus environment
+# and scenario. Chromium is installed into the Azure DevOps Microsoft-hosted Windows job and runs
+# locally; this does not use Playwright Workspaces. This runs azure-test-case.js and publishes
+# JUnit results plus the playwright-hosted-agent-results artifact.
+
 trigger: none
 pr: none
 
 parameters:
   - name: sourceProject
+    displayName: Azure DevOps project containing the test case
     type: string
-    default: DHS-QA
+    default: DHHS-Testing
   - name: testCaseId
     displayName: Test Case ID
     type: string
   - name: environment
+    displayName: Workbook environment
     type: string
     default: local
   - name: scenario
+    displayName: Scenario (ALL runs every enabled scenario)
     type: string
     default: ALL
 
 pool:
-  name: TestSelfHostedAgent
-  demands:
-    - Agent.OS -equals Windows_NT
-    - Agent.Name -equals DevOpsAgentWin11
+  vmImage: windows-latest
 
 steps:
-  - powershell: |
+  - task: NodeTool@0
+    displayName: Use Node.js 22
+    inputs:
+      versionSpec: '22.x'
+
+  - pwsh: |
       New-Item -ItemType Directory -Force -Path $env:RESULTS_DIR | Out-Null
-      & .\scripts\prepare-agent-install.ps1 -SourceDirectory $env:SOURCE_DIR -SourceVersion $env:SOURCE_VERSION -CacheDirectory $env:INSTALL_CACHE
-    displayName: Prepare or reuse runner installation
+      npm ci
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      npm run build
+      exit $LASTEXITCODE
+    displayName: Install and build
     env:
       RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
-      SOURCE_DIR: $(Build.SourcesDirectory)
-      SOURCE_VERSION: $(Build.SourceVersion)
-      INSTALL_CACHE: $(Agent.HomeDirectory)\playwright-runner-cache
 
-  - powershell: |
-      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
+  - pwsh: |
       npx.cmd playwright install chromium
       exit $LASTEXITCODE
-    displayName: Ensure Chromium is installed
-    env:
-      RUNNER_INSTALL_PATH: $(runnerInstallPath)
+    displayName: Install Chromium on hosted agent
 
-  - powershell: |
-      Set-Location -LiteralPath $env:RUNNER_INSTALL_PATH
+  - pwsh: |
       node dist\src\azure-test-case.js
       exit $LASTEXITCODE
-    displayName: Run Test Case workbooks
+    displayName: Run iteration Test Case with local Chromium
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SOURCE_PROJECT: ${{ parameters.sourceProject }}
@@ -53,6 +60,8 @@ steps:
       TEST_SCENARIO: ${{ parameters.scenario }}
       USE_WORKSPACE: 'false'
       RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+      GREENPORT_USERNAME: $(GREENPORT_USERNAME)
+      GREENPORT_PASSWORD: $(GREENPORT_PASSWORD)
 
   - task: PublishTestResults@2
     displayName: Publish JUnit results
@@ -67,4 +76,4 @@ steps:
     condition: succeededOrFailed()
     inputs:
       targetPath: $(Build.ArtifactStagingDirectory)\results
-      artifact: playwright-results
+      artifact: playwright-hosted-agent-results

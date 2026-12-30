@@ -1,3 +1,9 @@
+# Single-test-case pipeline for the TestPlanRunnerPlaywright ADO Testing/iteration selection flow.
+# The app selects cases from an Azure DevOps project iteration and queues a separate run per case,
+# passing sourceProject and testCaseId (not the test-plan/suite/test-point parameter set), plus
+# environment and scenario. This variant runs azure-test-case.js in managed Playwright Workspaces
+# and publishes JUnit results plus the playwright-workspace-results artifact.
+
 trigger: none
 pr: none
 
@@ -51,7 +57,7 @@ steps:
         node dist\src\azure-test-case.js
         exit $LASTEXITCODE
     env:
-      PLAYWRIGHT_SERVICE_URL: wss://eastus.api.playwright.microsoft.com/playwrightworkspaces/54fde998-2e43-412a-829f-c989accf1e27/browsers
+      PLAYWRIGHT_SERVICE_URL: $(PLAYWRIGHT_SERVICE_URL)
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SOURCE_PROJECT: ${{ parameters.sourceProject }}
       TEST_CASE_ID: ${{ parameters.testCaseId }}
