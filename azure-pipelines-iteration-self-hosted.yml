@@ -59,6 +59,7 @@ steps:
       TEST_SCENARIO: ${{ parameters.scenario }}
       USE_WORKSPACE: 'false'
       RESULTS_DIR: $(Build.ArtifactStagingDirectory)\results
+      RUNNER_INSTALL_PATH: $(runnerInstallPath)
       GREENPORT_USERNAME: $(GREENPORT_USERNAME)
       GREENPORT_PASSWORD: $(GREENPORT_PASSWORD)
 
