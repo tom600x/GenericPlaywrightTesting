@@ -8,6 +8,41 @@ is the **tester guide**: authoring prompts, attaching files, and running cases
 from the hosted launcher. Testers do not need to clone either repository or
 install Node.js, .NET, or Playwright.
 
+## High-level workflow
+
+```mermaid
+flowchart TD
+    A["Test author's project or folder<br/>Create a JSON or Excel workbook<br/>Validate with the GenericPlaywrightTesting CLI"]
+    B["Azure DevOps Test Case<br/>Attach the workbook"]
+    C["TestPlanRunnerPlaywright<br/>Hosted launcher: select cases and an approved pipeline"]
+    A --> B --> C
+
+    subgraph GPT["GenericPlaywrightTesting: Azure DevOps pipelines"]
+        direction TB
+        P["Test plan selection<br/>Project, plan, suite, case and test point IDs"]
+        I["Iteration selection<br/>Project and one test case ID per run"]
+        P --> P1["Test plan: self-hosted agent"]
+        P --> P2["Test plan: Microsoft-hosted agent"]
+        P --> P3["Test plan: Playwright Workspaces"]
+        I --> I1["Iteration: self-hosted agent"]
+        I --> I2["Iteration: Microsoft-hosted agent"]
+        I --> I3["Iteration: Playwright Workspaces"]
+        P1 --> R["Reusable Playwright runner<br/>Download, validate and execute workbooks"]
+        P2 --> R
+        P3 --> R
+        I1 --> R
+        I2 --> R
+        I3 --> R
+    end
+    C -->|"Queue one of three plan pipelines"| P
+    C -->|"Queue one of three iteration pipelines"| I
+    R --> O["Pipeline test results and run-report artifact"]
+```
+
+Test-plan pipelines also record a result for each selected test point;
+iteration pipelines do not update Test Plans results. The launcher passes IDs
+to the pipeline; the pipeline downloads the workbook from the Test Case.
+
 ## What is hosted where?
 
 | Component | Where it lives | Who sets it up |
